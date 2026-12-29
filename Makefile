@@ -10,7 +10,7 @@
 # The default is release, so that a build nobody asked a kind for is never the one with the development code.
 # OUT=<dir> builds elsewhere (relative to this folder, or absolute); TC=<prefix>/bin/mn10300-elf- takes a toolchain
 # installed elsewhere than ~/opt/mn10300 (toolchain/build-toolchain.sh).
-PLATFORM := om5m2/fw1100
+PLATFORM ?= om5m2/fw1100
 BUILD ?= release
 ifeq ($(filter release debug,$(BUILD)),)
 $(error BUILD=$(BUILD): release or debug)
@@ -37,8 +37,16 @@ CFLAGS := -Os -ffreestanding -fno-builtin -fno-tree-loop-distribute-patterns -fn
 # report are its debug parts)
 DEBUG_OBJS := taskdump.o dring.o debug.o shoot.o uiscript.o handsfree.o memprobe.o
 DEBUG_DRV_OBJS := fxprobe.o
-OBJS := $(addprefix $(OUT)/,main.o clock.o mem.o cfg.o log.o store.o util.o module.o svc.o hook.o ext.o event.o api.o power.o prof.o look.o isp.o grain.o dsp.o lens.o nd.o fxphase.o $(if $(filter debug,$(BUILD)),$(DEBUG_OBJS)) drv.o sites.o pictprof.o editor.o import.o ptp.o ispdrv.o graindrv.o nddrv.o fxlease.o fxraw.o $(if $(filter debug,$(BUILD)),$(DEBUG_DRV_OBJS)) dspdrv.o kernel.o thunks.o)
-LD_SCRIPTS := src/core/core.ld src/platform/$(PLATFORM)/fw.ld
+CORE_OBJS := main.o clock.o mem.o cfg.o log.o store.o util.o module.o svc.o hook.o ext.o event.o api.o power.o prof.o look.o isp.o grain.o dsp.o lens.o nd.o fxphase.o $(if $(filter debug,$(BUILD)),$(DEBUG_OBJS))
+ifeq ($(PLATFORM),om5m1/fw1200)
+DRV_OBJS := drv.o sites.o stubs.o thunks.o
+CORE_LD := src/platform/$(PLATFORM)/core.ld
+else
+DRV_OBJS := drv.o sites.o pictprof.o editor.o import.o ptp.o ispdrv.o graindrv.o nddrv.o fxlease.o fxraw.o $(if $(filter debug,$(BUILD)),$(DEBUG_DRV_OBJS)) dspdrv.o kernel.o thunks.o
+CORE_LD := src/core/core.ld
+endif
+OBJS := $(addprefix $(OUT)/,$(CORE_OBJS) $(DRV_OBJS))
+LD_SCRIPTS := $(CORE_LD) src/platform/$(PLATFORM)/fw.ld
 
 all: $(OUT)/CORE.BIN
 
@@ -80,7 +88,11 @@ $(OUT)/%.o: src/core/%.c src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 
-$(OUT)/drv.o: src/platform/$(PLATFORM)/drv.c src/platform/$(PLATFORM)/regions.h src/core/include/*.h src/sdk/include/*.h
+$(OUT)/drv.o: src/platform/$(PLATFORM)/drv.c src/core/include/*.h src/sdk/include/*.h
+	@mkdir -p $(OUT)
+	$(TC)gcc $(CFLAGS) -c $< -o $@
+
+$(OUT)/stubs.o: src/platform/$(PLATFORM)/stubs.c src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 
@@ -147,7 +159,7 @@ $(OUT)/thunks.o: src/platform/$(PLATFORM)/thunks.s
 	$(TC)as $(KIND_ASFLAGS) $< -o $@
 
 $(OUT)/core.elf: $(OBJS) $(LD_SCRIPTS)
-	$(TC)ld -T src/platform/$(PLATFORM)/fw.ld -T src/core/core.ld $(OBJS) -o $@ -Map $(OUT)/core.map
+	$(TC)ld -T src/platform/$(PLATFORM)/fw.ld -T $(CORE_LD) $(OBJS) -o $@ -Map $(OUT)/core.map
 
 $(OUT)/core.body: $(OUT)/core.elf
 	$(TC)objcopy -O binary $< $@
