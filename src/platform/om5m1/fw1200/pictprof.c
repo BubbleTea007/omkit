@@ -77,20 +77,38 @@
 #define ALLOC_MODE 0xa25f169cu              /* uncached u16 set by 0x6040e8a4 */
 #define ALLOC_RAW_LARGE 12u                 /* raw mode 12 (monochrome profile) selects large layout (mode 1) */
 
-/* SS_REC/ID_ST_SETVAL (0x0202) key handler (INFO toggles Preset <-> Grain page on item 5029) */
+/* SS_REC/ID_ST_SETVAL (0x0202) key handler (full FILMLOOK page suite on item 5029) */
 #define CC_KEY_SITE 0x60efaa82u             /* movm [d2,d3,a2,a3],(sp); add -28,sp */
 #define CC_CUR_ITEM 0x61e5edf4u
 #define CC_ITEM_ID  5029u
+#define KEY_MSG_UP_ON    0x9004u
+#define KEY_MSG_UP_OFF   0x9005u
+#define KEY_MSG_DOWN_ON  0x9006u
+#define KEY_MSG_DOWN_OFF 0x9007u
+#define KEY_MSG_LEFT_ON  0x9008u
+#define KEY_MSG_LEFT_OFF 0x9009u
+#define KEY_MSG_RIGHT_ON 0x900au
+#define KEY_MSG_RIGHT_OFF 0x900bu
 #define KEY_MSG_OK_ON    0x900cu
+#define KEY_MSG_OK_OFF   0x900du
+#define KEY_MSG_OK_HOLD  0xf802u
 #define KEY_MSG_INFO_ON  0x9014u
 #define KEY_MSG_INFO_OFF 0x9015u
 #define KEY_MSG_MENU_ON  0x900eu
-#define KEY_MSG_OK_OFF   0x900du
-#define KEY_MSG_OK_LONG  0x903eu
 
+/* Page indices stored in sh->cc_page (PRESET=0 and GRAIN=1 kept stable for existing tests) */
+#define CC_PAGE_PRESET 0u
+#define CC_PAGE_GRAIN  1u
+#define CC_PAGE_FAV    2u
+#define CC_PAGE_LEVEL  3u
+#define CC_PAGE_VIVID  4u
+#define CC_PAGE_CURVE  5u
+
+#define YELLOW_HUE 171u
 #define ED_RING 32u
 #define G_LEVEL_MAX 3u
 #define G_HOLD_US 1500000u
+#define ED_HOLD_US 1500000u
 
 /* UI picture table (BITMAP 0x0B) */
 #define IMG_RECORD0 0xa3091010u
@@ -102,8 +120,13 @@
 #define IMG_LOOK_NEXT 4235u
 #define IMG_LOOK_TYPE 4240u                 /* Grain dial labels: "Type" (front), "Strength" (rear) */
 #define IMG_LOOK_STRENGTH 4241u
+#define IMG_LOOK_CURVE_LBL 4242u            /* 4242..4244: compact "Hi", "Sh", "Mid" (44x24) */
+#define IMG_LOOK_HINT 4247u                 /* 4247..4250: INFO Add / Del / Full / Added */
 #define LOOK_LBL_MAX_W 56u
 #define LOOK_LBL_H 24u
+#define LOOK_HINT_MAX_W 140u
+#define LOOK_HINT_MAX_H 40u
+#define LOOK_HINT_NAT_H 32u
 
 extern void drv_ui_read(void);
 extern void drv_ui_write(void);
@@ -118,7 +141,11 @@ extern void drv_fw_mode_changed(void);
 int drv_edp_install(void);
 void drv_edp_look(u32 names, u32 index, u32 count);
 void drv_edp_look_arts(u32 table);
-void drv_edp_look_enter(u32 index, u32 count);
+void drv_edp_look_enter(u32 index, u32 count, u32 fav_heart, u32 hint_pic);
+void drv_edp_fav_enter(u32 entry, u32 count, u32 slot, u32 slots, const char *sum, u32 hint_pic);
+void drv_edp_level_enter(u32 filter, u32 level);
+void drv_edp_vivid_enter(const signed char *sat, u32 cur, u32 all, u32 mask, const u8 *angle, const u32 *rgba);
+void drv_edp_curve_enter(const signed char *tone, u32 mid, const u8 *curve);
 void drv_edp_grain_names(u32 names);
 void drv_edp_grain_enter(u32 tile, u32 count, u32 level);
 void drv_edp_look_leave(void);
@@ -190,6 +217,45 @@ typedef struct {
     u32 ed_head;
     u32 ed_tail;
     u32 ed_lost;
+    /* Appended fields for full editor suite (all offsets above preserved) */
+    u32 ok_held;
+    u8 look_flags[OMK_LOOK_MAX];
+    u32 flags_n;
+    /* Editor values (Color/Level, Color/Vivid, Tone Curve) */
+    u32 ed_known;
+    u32 ed_groups;
+    u32 ed_edited;
+    u32 ed_entry;
+    u32 ed_stale;
+    u32 ed_hold_t[OMK_EDIT_GROUPS];
+    signed char ed_pub_tone[3];
+    signed char ed_view_tone[3];
+    signed char ed_pub_vivid[12];
+    signed char ed_view_vivid[12];
+    signed char ed_base[12];
+    u8 ed_pub_filter;
+    u8 ed_pub_level;
+    u8 ed_view_filter;
+    u8 ed_view_level;
+    u8 ed_curve[64] __attribute__((aligned(4)));
+    u16 ed_mask;
+    u8 ed_angle[12];
+    u8 ed_ord[12];
+    u32 ed_rgba[12];
+    u32 ed_vivid_cur;
+    u32 ed_vivid_all;
+    u32 ed_tone_mid;
+    /* Favourites state */
+    struct omk_look_favs fv;
+    u32 fav_ok;
+    u32 fav_live;
+    u32 fav_slot;                           /* active slot 1..fv.count while overlay active */
+    u32 fav_work;                           /* working preset index saved when entering fav overlay */
+    u32 fav_count_ui;
+    u32 fav_match_ui;
+    u32 fav_hold;
+    u32 fav_boot_done;
+    u32 ok_down;
 } shared_t;
 
 static volatile shared_t *shared(void)
@@ -295,11 +361,14 @@ static u32 look_obj[LOOK_ICONS], look_native[LOOK_ICONS];
 static u32 look_nat_w[LOOK_ICONS], look_nat_h[LOOK_ICONS], look_nat_pal[LOOK_ICONS];
 static u32 look_native_top;                 /* saved native IMG_TABLE[look_at->pic_top] */
 static u32 look_lbl_obj[4], look_lbl_native[4]; /* Prev(4234), Next(4235), Type(4240), Strength(4241) */
+static u32 look_curve_obj[3], look_curve_native[3]; /* Hi(4242), Sh(4243), Mid(4244) */
+static u32 look_hint_obj[4], look_hint_pic_native[4]; /* Add(4247), Del(4248), Full(4249), Added(4250) */
 static u8 *grain_names;                     /* arena: OMK_GRAIN_TILES * LOOK_NAME_BYTES */
 static u32 take_installed;
 static u32 alloc_hooked;
 static u32 cc_key_installed;
 
+static int table_ok(void);
 static int look_hint_put(void);
 
 static void ed_push(volatile shared_t *sh, u32 ev)
@@ -379,41 +448,452 @@ int drv_alloc_large(int on)
     return 0;
 }
 
-/* SS_REC/ID_ST_SETVAL (0x0202) key handler (0x60efaa82): toggle Preset <-> Grain page on INFO and repaint. */
+static int clamp_s(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+static void ed_order(const u8 *ang, u8 *ord)
+{
+    u8 k, j, t;
+
+    for (k = 0; k < 12; k++)
+        ord[k] = k;
+    for (k = 1; k < 12; k++)
+        for (j = k; j > 0 && ang[ord[j - 1]] > ang[ord[j]]; j--) {
+            t = ord[j];
+            ord[j] = ord[j - 1];
+            ord[j - 1] = t;
+        }
+}
+
+static void ed_curve_now(const volatile signed char *view, const volatile signed char *pub,
+                         const volatile u8 *curve, u8 *out)
+{
+    static const s32 at4[5] = {0, 63, 126, 189, 252};
+    s32 dy[5], q, s, v, j = 0, x4;
+    u32 k;
+
+    dy[0] = dy[4] = 0;
+    for (k = 0; k < 3; k++)
+        dy[k + 1] = ((int)view[k] - (int)pub[k]) * 20 * 255 / 1023;
+    for (k = 0; k < 64; k++) {
+        x4 = 4 * (s32)k;
+        while (j < 3 && x4 >= at4[j + 1])
+            j++;
+        q = (x4 - at4[j]) * 1024 / (at4[j + 1] - at4[j]);
+        s = q * q * (3072 - 2 * q) >> 20;
+        v = (s32)curve[k] + dy[j] + ((dy[j + 1] - dy[j]) * s >> 10);
+        out[k] = (u8)clamp_s(v, 0, 255);
+    }
+}
+
+static u32 hint_pic_for(u32 idx)
+{
+    volatile u32 *t = (volatile u32 *)IMG_TABLE;
+
+    if (idx < 4 && look_at && table_ok() && look_hint_obj[idx] && t[IMG_LOOK_HINT + idx] == look_hint_obj[idx])
+        return IMG_LOOK_HINT + idx;
+    return 0;
+}
+
+static int preset_is_mono(volatile shared_t *sh, u32 idx)
+{
+    return idx < sh->flags_n && (sh->look_flags[idx] & OMK_LOOK_FLAG_MONO);
+}
+
+static int cc_page_avail(volatile shared_t *sh, u32 page)
+{
+    u32 mono = preset_is_mono(sh, sh->look_index);
+
+    switch (page) {
+    case CC_PAGE_FAV:
+        return sh->fav_ok && sh->fav_count_ui > 0;
+    case CC_PAGE_PRESET:
+        return 1;
+    case CC_PAGE_LEVEL:
+        return mono && sh->ed_known && (sh->ed_groups & (1u << OMK_EDIT_LEVEL));
+    case CC_PAGE_VIVID:
+        return !mono && sh->ed_known && (sh->ed_groups & (1u << OMK_EDIT_VIVID)) && sh->ed_mask != 0;
+    case CC_PAGE_CURVE:
+        return sh->ed_known && (sh->ed_groups & (1u << OMK_EDIT_TONE));
+    case CC_PAGE_GRAIN:
+        return sh->grain_count > 0;
+    default:
+        return 0;
+    }
+}
+
+static u32 cc_page_step(volatile shared_t *sh, u32 cur, int dir)
+{
+    static const u8 order[6] = {
+        CC_PAGE_FAV, CC_PAGE_PRESET, CC_PAGE_LEVEL, CC_PAGE_VIVID, CC_PAGE_CURVE, CC_PAGE_GRAIN
+    };
+    int pos = 1, i, n = 6, next;
+
+    for (i = 0; i < n; i++)
+        if (order[i] == cur) {
+            pos = i;
+            break;
+        }
+    for (i = 1; i <= n; i++) {
+        next = pos + dir * i;
+        if (next < 0 || next >= n)
+            break;
+        if (cc_page_avail(sh, order[next]))
+            return order[next];
+    }
+    return cur;
+}
+
+static void cc_repaint(void)
+{
+    u8 b179[96], b209[5];
+    u32 i;
+
+    for (i = 0; i < sizeof(b179); i++)
+        b179[i] = 0;
+    for (i = 0; i < sizeof(b209); i++)
+        b209[i] = 0;
+    drv_gui_blk_read(179, 96, b179);
+    drv_gui_blk_write(179, 96, b179, 1);
+    drv_gui_blk_read(209, 5, b209);
+    drv_gui_blk_write(209, 5, b209, 1);
+}
+
+static void cc_publish(volatile shared_t *sh)
+{
+    u32 page = sh->cc_page, i;
+
+    if (!cc_page_avail(sh, page))
+        page = CC_PAGE_PRESET;
+    sh->cc_page = page;
+    if (page == CC_PAGE_FAV) {
+        u32 slot = sh->fav_slot;
+        u32 entry = sh->look_index;
+        char sum[OMK_FAV_SUM];
+
+        sum[0] = 0;
+        if (slot >= 1 && slot <= sh->fv.count) {
+            entry = sh->fv.slot[slot - 1].entry;
+            for (i = 0; i < OMK_FAV_SUM; i++)
+                sum[i] = sh->fv.slot[slot - 1].sum[i];
+            sum[OMK_FAV_SUM - 1] = 0;
+        }
+        drv_edp_fav_enter(entry, sh->look_count, slot, sh->fav_count_ui, sum,
+                          slot ? hint_pic_for(1) /* Del */ : 0);
+        return;
+    }
+    if (page == CC_PAGE_LEVEL) {
+        drv_edp_level_enter(sh->ed_view_filter, sh->ed_view_level);
+        return;
+    }
+    if (page == CC_PAGE_VIVID) {
+        signed char v[12];
+        u8 ang[12];
+        u32 rgba[12];
+
+        for (i = 0; i < 12; i++) {
+            v[i] = (signed char)((sh->ed_mask >> i & 1u) ? clamp_s((int)sh->ed_base[i] + (int)sh->ed_view_vivid[i], -5, 5) : 0);
+            ang[i] = sh->ed_angle[i];
+            rgba[i] = sh->ed_rgba[i];
+        }
+        drv_edp_vivid_enter(v, sh->ed_vivid_cur, sh->ed_vivid_all, sh->ed_mask, ang, rgba);
+        return;
+    }
+    if (page == CC_PAGE_CURVE) {
+        signed char tone[3];
+        u8 curve[64];
+
+        for (i = 0; i < 3; i++)
+            tone[i] = sh->ed_view_tone[i];
+        ed_curve_now(sh->ed_view_tone, sh->ed_pub_tone, sh->ed_curve, curve);
+        drv_edp_curve_enter(tone, sh->ed_tone_mid, curve);
+        return;
+    }
+    if (page == CC_PAGE_GRAIN) {
+        drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
+        return;
+    }
+    {
+        u32 heart = 0, hint = 0;
+
+        if (sh->fav_ok) {
+            if (sh->fav_match_ui) {
+                heart = 2;
+                hint = hint_pic_for(3);     /* Added */
+            } else if (sh->fv.max && sh->fav_count_ui >= sh->fv.max) {
+                hint = hint_pic_for(2);     /* Full */
+            } else {
+                hint = hint_pic_for(0);     /* Add */
+            }
+        }
+        drv_edp_look_enter(sh->look_index, sh->look_count, heart, hint);
+    }
+}
+
+static void fav_leave_overlay(volatile shared_t *sh, int push_ev)
+{
+    if (!sh->fav_live)
+        return;
+    sh->fav_live = 0;
+    sh->fav_slot = 0;
+    if (sh->fav_work < sh->look_count)
+        sh->look_index = sh->fav_work;
+    sh->fav_match_ui = sh->look_index < OMK_LOOK_MAX ? sh->fv.match_of[sh->look_index] : 0;
+    if (push_ev)
+        ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_FAV, OMK_FAV_LEAVE, 0));
+}
+
+static void fav_select_slot(volatile shared_t *sh, u32 slot)
+{
+    if (!sh->fv.count)
+        return;
+    if (slot < 1)
+        slot = sh->fv.count;
+    else if (slot > sh->fv.count)
+        slot = 1;
+    if (!sh->fav_live) {
+        sh->fav_work = sh->look_index;
+        sh->fav_live = 1;
+    }
+    sh->fav_slot = slot;
+    sh->look_index = sh->fv.slot[slot - 1].entry;
+    sh->fav_match_ui = slot;
+    sh->fav_hold = drv_ticks() | 1u;
+    ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_FAV, OMK_FAV_CHOSEN, slot));
+}
+
+static void cc_enter_page(volatile shared_t *sh)
+{
+    if (sh->fav_live && sh->fav_ok && sh->fav_count_ui > 0)
+        sh->cc_page = CC_PAGE_FAV;
+    else
+        sh->cc_page = CC_PAGE_PRESET;
+}
+
+static u32 first_vivid_sector(volatile shared_t *sh)
+{
+    u32 i;
+
+    for (i = 0; i < 12; i++) {
+        u32 s = sh->ed_ord[i];
+
+        if (s < 12 && (sh->ed_mask >> s & 1u))
+            return s;
+    }
+    return 0;
+}
+
+static void step_vivid_sector(volatile shared_t *sh, int step)
+{
+    u32 pos = 0, i, next;
+
+    if (!sh->ed_mask || !step)
+        return;
+    for (i = 0; i < 12; i++)
+        if (sh->ed_ord[i] == sh->ed_vivid_cur) {
+            pos = i;
+            break;
+        }
+    for (i = 1; i <= 12; i++) {
+        next = (pos + 12u + (u32)step * i) % 12u;
+        if (sh->ed_mask >> sh->ed_ord[next] & 1u) {
+            sh->ed_vivid_cur = sh->ed_ord[next];
+            return;
+        }
+    }
+}
+
+/* SS_REC/ID_ST_SETVAL (0x0202) key handler (0x60efaa82): full FILMLOOK page suite on item 5029. */
 u32 drv_cc_key(u32 msg, u32 arg)
 {
     volatile shared_t *sh = shared();
-    u8 b179[96], b209[5];
-    u32 st, i;
+    u32 st, wake = 0, repaint = 0, consume = 0;
 
     (void)arg;
     if (!sh || !sh->look || !look_at || drv_gui_state() != GUI_CC_EDITOR ||
         *(volatile const u16 *)CC_CUR_ITEM != CC_ITEM_ID)
         return 0;
-    if (msg == KEY_MSG_INFO_ON && sh->grain_count) {
-        st = drv_lock();
-        sh->cc_page ^= 1u;
-        drv_unlock(st);
-        if (sh->cc_page)
-            drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
-        else
-            drv_edp_look_enter(sh->look_index, sh->look_count);
-        for (i = 0; i < sizeof(b179); i++)
-            b179[i] = 0;
-        for (i = 0; i < sizeof(b209); i++)
-            b209[i] = 0;
-        drv_gui_blk_read(179, 96, b179);
-        drv_gui_blk_write(179, 96, b179, 1);
-        drv_gui_blk_read(209, 5, b209);
-        drv_gui_blk_write(209, 5, b209, 1);
-        return 1;
-    }
-    if (msg == KEY_MSG_INFO_OFF && sh->grain_count)
-        return 1;
-    if (msg == KEY_MSG_MENU_ON || msg == KEY_MSG_OK_ON || msg == KEY_MSG_OK_OFF) {
-        sh->cc_page = 0;
+
+    /* Let stock handle OK_ON/OK_HOLD/OK_OFF so its internal 700 ms hold timer resets cleanly for repeated holds. */
+    if (msg == KEY_MSG_OK_ON) {
+        sh->ok_down = 1;
+        sh->ok_held = 0;
         return 0;
     }
+    if (msg == KEY_MSG_OK_OFF) {
+        if (sh->ok_held) {
+            sh->ok_held = 0;
+            sh->ok_down = 0;
+            return 0;
+        }
+        sh->ok_down = 0;
+        if (!sh->fav_live)
+            sh->cc_page = CC_PAGE_PRESET;
+        drv_edp_look_leave();
+        return 0;
+    }
+    if (msg == KEY_MSG_MENU_ON) {
+        sh->ok_down = 0;
+        sh->ok_held = 0;
+        if (!sh->fav_live)
+            sh->cc_page = CC_PAGE_PRESET;
+        drv_edp_look_leave();
+        return 0;
+    }
+
+    if (msg == KEY_MSG_OK_HOLD) {
+        st = drv_lock();
+        sh->ok_held = 1;
+        sh->ok_down = 0;
+        if (sh->cc_page == CC_PAGE_GRAIN && sh->grain_count) {
+            sh->grain_level = 0;
+            sh->grain_hold = drv_ticks() | 1u;
+            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_GRAIN, 1, 0));
+            repaint = wake = 1;
+        } else if (sh->cc_page == CC_PAGE_LEVEL) {
+            sh->ed_view_filter = 0;
+            sh->ed_view_level = 2;
+            sh->ed_hold_t[OMK_EDIT_LEVEL] = drv_ticks() | 1u;
+            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_LEVEL | OMK_EDIT_RESET, 0, 0));
+            repaint = wake = 1;
+        } else if (sh->cc_page == CC_PAGE_VIVID) {
+            u32 k;
+
+            for (k = 0; k < 12; k++)
+                sh->ed_view_vivid[k] = 0;
+            sh->ed_hold_t[OMK_EDIT_VIVID] = drv_ticks() | 1u;
+            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_VIVID | OMK_EDIT_RESET, 0, 0));
+            repaint = wake = 1;
+        } else if (sh->cc_page == CC_PAGE_CURVE) {
+            u32 k;
+
+            for (k = 0; k < 3; k++)
+                sh->ed_view_tone[k] = 0;
+            sh->ed_hold_t[OMK_EDIT_TONE] = drv_ticks() | 1u;
+            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_TONE | OMK_EDIT_RESET, 0, 0));
+            repaint = wake = 1;
+        }
+        if (repaint)
+            cc_publish(sh);
+        drv_unlock(st);
+        if (wake)
+            drv_wake();
+        if (repaint)
+            cc_repaint();
+        return 0;
+    }
+
+    if (msg == KEY_MSG_UP_ON || msg == KEY_MSG_DOWN_ON) {
+        int dir = msg == KEY_MSG_DOWN_ON ? 1 : -1;
+        u32 next;
+
+        st = drv_lock();
+        next = cc_page_step(sh, sh->cc_page, dir);
+        if (next != sh->cc_page) {
+            if (sh->cc_page == CC_PAGE_FAV && next != CC_PAGE_FAV) {
+                fav_leave_overlay(sh, 1);
+                wake = 1;
+            } else if (next == CC_PAGE_FAV && sh->fv.count > 0) {
+                u32 target = sh->fav_match_ui ? sh->fav_match_ui :
+                             (sh->fv.last && sh->fv.last <= sh->fv.count ? sh->fv.last : 1);
+
+                fav_select_slot(sh, target);
+                wake = 1;
+            }
+            sh->cc_page = next;
+            cc_publish(sh);
+            repaint = 1;
+        }
+        drv_unlock(st);
+        if (wake)
+            drv_wake();
+        if (repaint)
+            cc_repaint();
+        return 1;
+    }
+    if (msg == KEY_MSG_UP_OFF || msg == KEY_MSG_DOWN_OFF)
+        return 1;
+
+    if (msg == KEY_MSG_LEFT_ON || msg == KEY_MSG_RIGHT_ON) {
+        st = drv_lock();
+        if (sh->cc_page == CC_PAGE_VIVID) {
+            sh->ed_vivid_all ^= 1u;
+            cc_publish(sh);
+            repaint = 1;
+        } else if (sh->cc_page == CC_PAGE_CURVE) {
+            sh->ed_tone_mid ^= 1u;
+            cc_publish(sh);
+            repaint = 1;
+        }
+        drv_unlock(st);
+        if (repaint)
+            cc_repaint();
+        return 1;
+    }
+    if (msg == KEY_MSG_LEFT_OFF || msg == KEY_MSG_RIGHT_OFF)
+        return 1;
+
+    if (msg == KEY_MSG_INFO_ON) {
+        st = drv_lock();
+        if (sh->cc_page == CC_PAGE_PRESET && sh->fav_ok) {
+            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_FAV, OMK_FAV_ADD, sh->look_index));
+            if (!sh->fav_match_ui && (!sh->fv.max || sh->fav_count_ui < sh->fv.max)) {
+                sh->fav_count_ui++;
+                sh->fav_match_ui = sh->fav_count_ui;
+            }
+            sh->fav_hold = drv_ticks() | 1u;
+            cc_publish(sh);
+            repaint = wake = consume = 1;
+        } else if (sh->cc_page == CC_PAGE_FAV && sh->fav_ok && sh->fav_slot) {
+            u32 s = sh->fav_slot;
+
+            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_FAV, OMK_FAV_REMOVE, s));
+            if (sh->fav_count_ui > 0)
+                sh->fav_count_ui--;
+            if (!sh->fav_count_ui) {
+                fav_leave_overlay(sh, 1);
+                sh->fav_match_ui = 0;
+                sh->cc_page = CC_PAGE_PRESET;
+            } else {
+                u32 next = s <= sh->fav_count_ui ? s : 1;
+
+                sh->fav_slot = next;
+                sh->fav_match_ui = next;
+                if (next <= sh->fv.count)
+                    sh->look_index = sh->fv.slot[next - 1].entry;
+                ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_FAV, OMK_FAV_CHOSEN, next));
+            }
+            sh->fav_hold = drv_ticks() | 1u;
+            cc_publish(sh);
+            repaint = wake = consume = 1;
+        } else if (sh->cc_page == CC_PAGE_VIVID) {
+            sh->ed_vivid_all ^= 1u;
+            cc_publish(sh);
+            repaint = consume = 1;
+        } else if (sh->cc_page == CC_PAGE_CURVE) {
+            sh->ed_tone_mid ^= 1u;
+            cc_publish(sh);
+            repaint = consume = 1;
+        } else if (sh->cc_page == CC_PAGE_GRAIN) {
+            sh->cc_page = CC_PAGE_PRESET;
+            cc_publish(sh);
+            repaint = consume = 1;
+        } else if (sh->cc_page == CC_PAGE_PRESET && sh->grain_count) {
+            sh->cc_page = CC_PAGE_GRAIN;
+            cc_publish(sh);
+            repaint = consume = 1;
+        }
+        drv_unlock(st);
+        if (wake)
+            drv_wake();
+        if (repaint)
+            cc_repaint();
+        return consume;
+    }
+    if (msg == KEY_MSG_INFO_OFF)
+        return 1;
     return 0;
 }
 
@@ -442,11 +922,8 @@ void drv_ui_read_fix(u32 id, u32 *where, u32 ra)
     if (id == ID_COLORTONE && *where == NATURAL) {
         if (ra == RA_CC_ENTER_READ || ra == RA_CC_ACT_READ) {
             if (drv_gui_state() != GUI_CC_EDITOR)
-                sh->cc_page = 0;
-            if (sh->cc_page && sh->grain_count)
-                drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
-            else
-                drv_edp_look_enter(sh->look_index, sh->look_count);
+                cc_enter_page(sh);
+            cc_publish(sh);
         }
         if (is_info_read_ra(ra))
             *where = MODE_CC;
@@ -471,23 +948,26 @@ u32 drv_ui_swallow(u32 id, u32 kind, u32 value, u32 ra)
     gui = drv_gui_state();
     if (id == ID_COLORTONE && kind == 0 && value == MODE_CC) {
         if (ra == RA_CC_EXIT_WRITE) {
-            sh->cc_page = 0;
-            drv_edp_look_leave();
+            if (!sh->ok_down) {
+                if (!sh->fav_live)
+                    sh->cc_page = CC_PAGE_PRESET;
+                drv_edp_look_leave();
+            }
             return 1;
         }
         if (ra == RA_CC_ENTER_WRITE || ra == RA_CC_ACT_WRITE || gui == GUI_CC_EDITOR) {
             if (gui != GUI_CC_EDITOR)
-                sh->cc_page = 0;
-            if (sh->cc_page && sh->grain_count)
-                drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
-            else
-                drv_edp_look_enter(sh->look_index, sh->look_count);
+                cc_enter_page(sh);
+            cc_publish(sh);
             return 1;
         }
         return 0;
     }
     if ((id == ID_CC_HUE || id == ID_CC_VIVID) && gui == GUI_CC_EDITOR) {
         if (kind == 0) {
+            int wake = 0;
+            u32 st;
+
             if (id == ID_CC_HUE) {
                 /* On E144 sub_dial:+1 steps 0 -> 29 -> 28 (d = -1), so negate delta so +1 advances */
                 u32 v = value % 30u;
@@ -509,37 +989,95 @@ u32 drv_ui_swallow(u32 id, u32 kind, u32 value, u32 ra)
                     step = d > 0 ? 1 : d < 0 ? -1 : 0;
                 sh->cc_last[1] = value & 0xffu;
             }
-            if (sh->cc_page && sh->grain_count) {
-                u32 st;
-
-                if (step != 0) {
-                    st = drv_lock();
+            if (sh->ok_held) {
+                sh->swallowed++;
+                sh->swallow_kind = kind;
+                sh->dial_last = (value & 0xffffu) | ((id == ID_CC_VIVID) << 16) | (kind << 24);
+                return 1;
+            }
+            st = drv_lock();
+            if (step != 0) {
+                if (sh->cc_page == CC_PAGE_FAV && sh->fv.count > 0) {
+                    fav_select_slot(sh, (u32)((int)sh->fav_slot + step));
+                    wake = 1;
+                } else if (sh->cc_page == CC_PAGE_GRAIN && sh->grain_count) {
                     if (id == ID_CC_VIVID) {
-                        /* Front dial: step grain tile round the list */
                         sh->grain_tile = (sh->grain_tile + sh->grain_count + (u32)step) % sh->grain_count;
                         ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_GRAIN, 0, sh->grain_tile));
                     } else {
-                        /* Rear dial: step grain strength clamped 0..3 (Off..High) */
-                        int lv = (int)sh->grain_level + step;
+                        int lv = clamp_s((int)sh->grain_level + step, 0, (int)G_LEVEL_MAX);
 
-                        if (lv < 0)
-                            lv = 0;
-                        else if (lv > (int)G_LEVEL_MAX)
-                            lv = (int)G_LEVEL_MAX;
                         sh->grain_level = (u32)lv;
                         ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_GRAIN, 1, sh->grain_level));
                     }
                     sh->grain_hold = drv_ticks() | 1u;
-                    drv_unlock(st);
-                }
-                drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
-            } else {
-                if (step != 0 && sh->look_count > 1) {
+                    wake = 1;
+                } else if (sh->cc_page == CC_PAGE_LEVEL) {
+                    if (id == ID_CC_HUE) {
+                        int nf = ((int)sh->ed_view_filter + 9 + step) % 9;
+
+                        sh->ed_view_filter = (u8)nf;
+                        ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_LEVEL, 0, (u32)nf));
+                        wake = 1;
+                    } else if (sh->ed_view_filter > 0) {
+                        int nl = clamp_s((int)sh->ed_view_level + step, 1, 3);
+
+                        sh->ed_view_level = (u8)nl;
+                        ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_LEVEL, 1, (u32)nl));
+                        wake = 1;
+                    }
+                    sh->ed_hold_t[OMK_EDIT_LEVEL] = drv_ticks() | 1u;
+                } else if (sh->cc_page == CC_PAGE_VIVID) {
+                    if (id == ID_CC_HUE) {
+                        if (sh->ed_vivid_all)
+                            sh->ed_vivid_all = 0;
+                        else
+                            step_vivid_sector(sh, step);
+                    } else if (sh->ed_vivid_all) {
+                        u32 k;
+
+                        for (k = 0; k < 12; k++) {
+                            if (sh->ed_mask >> k & 1u) {
+                                int nv = clamp_s((int)sh->ed_view_vivid[k] + step, -5, 5);
+
+                                sh->ed_view_vivid[k] = (signed char)nv;
+                                ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_VIVID, k, nv));
+                            }
+                        }
+                        sh->ed_hold_t[OMK_EDIT_VIVID] = drv_ticks() | 1u;
+                        wake = 1;
+                    } else {
+                        u32 s = sh->ed_vivid_cur;
+
+                        if (s < 12 && (sh->ed_mask >> s & 1u)) {
+                            int nv = clamp_s((int)sh->ed_view_vivid[s] + step, -5, 5);
+
+                            sh->ed_view_vivid[s] = (signed char)nv;
+                            sh->ed_hold_t[OMK_EDIT_VIVID] = drv_ticks() | 1u;
+                            ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_VIVID, s, nv));
+                            wake = 1;
+                        }
+                    }
+                } else if (sh->cc_page == CC_PAGE_CURVE) {
+                    u32 k = sh->ed_tone_mid ? 1u : (id == ID_CC_HUE ? 2u : 0u);
+                    int nt = clamp_s((int)sh->ed_view_tone[k] + step, -7, 7);
+
+                    sh->ed_view_tone[k] = (signed char)nt;
+                    sh->ed_hold_t[OMK_EDIT_TONE] = drv_ticks() | 1u;
+                    ed_push(sh, OMK_EDIT_EVENT(OMK_EDIT_TONE, k, nt));
+                    wake = 1;
+                } else if (sh->look_count > 1) {
                     sh->look_index = (sh->look_index + sh->look_count + (u32)step) % sh->look_count;
                     sh->look_pick++;
+                    sh->fav_match_ui = sh->look_index < OMK_LOOK_MAX ? sh->fv.match_of[sh->look_index] : 0;
+                    sh->ed_stale = 1;
+                    wake = 1;
                 }
-                drv_edp_look_enter(sh->look_index, sh->look_count);
             }
+            cc_publish(sh);
+            drv_unlock(st);
+            if (wake)
+                drv_wake();
         }
         sh->swallowed++;
         sh->swallow_kind = kind;
@@ -824,10 +1362,86 @@ static int look_hint_put(void)
     return 0;
 }
 
+static volatile u8 *build_pic_obj(const u8 *pixels, u32 rw, u32 rh, u32 nw, u32 nh, u32 npal, const u8 *pal);
+
+static const u8 *curve_glyph(char c)
+{
+    static const u8 g_H[7] = {0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11};
+    static const u8 g_i[7] = {0x04, 0x00, 0x0c, 0x04, 0x04, 0x04, 0x0e};
+    static const u8 g_S[7] = {0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e};
+    static const u8 g_h[7] = {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11};
+    static const u8 g_M[7] = {0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11};
+    static const u8 g_d[7] = {0x01, 0x01, 0x0d, 0x13, 0x11, 0x11, 0x0f};
+
+    switch (c) {
+    case 'H': return g_H;
+    case 'i': return g_i;
+    case 'S': return g_S;
+    case 'h': return g_h;
+    case 'M': return g_M;
+    case 'd': return g_d;
+    default:  return 0;
+    }
+}
+
+static u32 build_text_lbl(const char *txt)
+{
+    enum { W = 44, H = 24, RB = W / 2 };
+    u8 raw[W * H], nib[RB * H];
+    u32 len = 0, i, x, y, ox, oy;
+    volatile u8 *obj;
+
+    while (txt[len])
+        len++;
+    for (i = 0; i < W * H; i++)
+        raw[i] = 0;
+    ox = (W - (len * 10 + (len ? (len - 1) * 2 : 0))) / 2;
+    oy = (H - 14) / 2;
+    for (i = 0; i < len; i++) {
+        const u8 *g = curve_glyph(txt[i]);
+        u32 gx = ox + i * 12, row, col;
+
+        if (!g)
+            continue;
+        for (row = 0; row < 7; row++) {
+            for (col = 0; col < 5; col++) {
+                if (!(g[row] & (1u << (4 - col))))
+                    continue;
+                for (y = 0; y < 2; y++)
+                    for (x = 0; x < 2; x++) {
+                        u32 px = gx + col * 2 + x;
+                        u32 py = oy + row * 2 + y;
+
+                        if (px < W && py < H)
+                            raw[py * W + px] = 1;
+                    }
+            }
+        }
+    }
+    /* 1-pixel dark outline (index 5) around white glyph pixels (index 1) */
+    for (y = 0; y < H; y++) {
+        for (x = 0; x < W; x++) {
+            if (raw[y * W + x])
+                continue;
+            if ((x > 0 && raw[y * W + x - 1] == 1) ||
+                (x + 1 < W && raw[y * W + x + 1] == 1) ||
+                (y > 0 && raw[(y - 1) * W + x] == 1) ||
+                (y + 1 < H && raw[(y + 1) * W + x] == 1))
+                raw[y * W + x] = 5;
+        }
+    }
+    for (y = 0; y < H; y++)
+        for (x = 0; x < RB; x++)
+            nib[y * RB + x] = (u8)((raw[y * W + 2 * x] << 4) | raw[y * W + 2 * x + 1]);
+    obj = build_pic_obj(nib, W, H, W, H, 7, icon_palette);
+    return (u32)obj;
+}
+
 static int look_pics_put(void)
 {
     volatile u32 *t = (volatile u32 *)IMG_TABLE;
     u32 i, n = 0;
+    static const char *const curve_txts[3] = {"Hi", "Sh", "Mid"};
 
     if (!look_at || !table_ok())
         return 0;
@@ -851,7 +1465,47 @@ static int look_pics_put(void)
             n++;
         }
     }
+    for (i = 0; i < 3; i++) {
+        u32 num = IMG_LOOK_CURVE_LBL + i;
+
+        if (!look_curve_obj[i]) {
+            u32 now = t[num];
+
+            if (now && (rd32(now) & 0xffff) == 1) {
+                u32 obj = build_text_lbl(curve_txts[i]);
+
+                if (obj) {
+                    look_curve_native[i] = now;
+                    look_curve_obj[i] = obj;
+                    t[num] = obj;
+                    n++;
+                }
+            }
+        } else if (look_curve_native[i] && t[num] == look_curve_native[i]) {
+            t[num] = look_curve_obj[i];
+            n++;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        u32 num = IMG_LOOK_HINT + i;
+
+        if (look_hint_obj[i] && look_hint_pic_native[i] && t[num] == look_hint_pic_native[i]) {
+            t[num] = look_hint_obj[i];
+            n++;
+        }
+    }
     return (int)n;
+}
+
+int drv_look_curve_labels(void)
+{
+    volatile u32 *t = (volatile u32 *)IMG_TABLE;
+
+    return look_at && table_ok() &&
+           look_curve_obj[0] && look_curve_obj[1] && look_curve_obj[2] &&
+           t[IMG_LOOK_CURVE_LBL + 0] == look_curve_obj[0] &&
+           t[IMG_LOOK_CURVE_LBL + 1] == look_curve_obj[1] &&
+           t[IMG_LOOK_CURVE_LBL + 2] == look_curve_obj[2];
 }
 
 int drv_look_labels(void)
@@ -885,6 +1539,11 @@ int drv_look_picture_size(u32 pic, u32 *w, u32 *h)
         pic == OMK_LOOK_PIC_TYPE || pic == OMK_LOOK_PIC_STRENGTH) {
         *w = LOOK_LBL_MAX_W;
         *h = LOOK_LBL_H;
+        return 0;
+    }
+    if (pic >= OMK_LOOK_PIC_HINT_ADD && pic <= OMK_LOOK_PIC_HINT_ADDED) {
+        *w = LOOK_HINT_MAX_W;
+        *h = LOOK_HINT_MAX_H;
         return 0;
     }
     return -1;
@@ -956,6 +1615,28 @@ int drv_look_picture(u32 pic, u32 rw, u32 rh, const u8 *pixels)
         if (!obj)
             return -2;
         look_lbl_obj[idx] = (u32)obj;
+        t[num] = (u32)obj;
+        return 0;
+    }
+    if (pic >= OMK_LOOK_PIC_HINT_ADD && pic <= OMK_LOOK_PIC_HINT_ADDED) {
+        u32 idx = pic - OMK_LOOK_PIC_HINT_ADD;
+
+        if (rw > LOOK_HINT_MAX_W || rh != LOOK_HINT_MAX_H)
+            return -1;
+        if (!table_ok())
+            return -3;
+        num = IMG_LOOK_HINT + idx;
+        now = t[num];
+        if (!look_hint_pic_native[idx]) {
+            if (!now || (rd32(now) & 0xffff) != 1)
+                return -3;
+            look_hint_pic_native[idx] = now;
+        }
+        /* Panel 129 footer row is 32 px high; scale 140x40 -> rw x 32 */
+        obj = build_pic_obj(pixels, rw, rh, rw, LOOK_HINT_NAT_H, 7, icon_palette);
+        if (!obj)
+            return -2;
+        look_hint_obj[idx] = (u32)obj;
         t[num] = (u32)obj;
         return 0;
     }
@@ -1245,15 +1926,155 @@ int drv_look_grain(u32 entry, s32 tile, u32 level)
         sh->grain_hold = 0;
     }
     drv_unlock(st);
-    if (sh->cc_page && drv_gui_state() == GUI_CC_EDITOR)
+    if (sh->cc_page == CC_PAGE_GRAIN && drv_gui_state() == GUI_CC_EDITOR)
         drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
     return 0;
 }
 
+int drv_look_flags(const u8 *flags, u32 count)
+{
+    volatile shared_t *sh = shared();
+    u32 i, st;
+
+    if (!look_installed || !sh || !flags || count > OMK_LOOK_MAX)
+        return -1;
+    st = drv_lock();
+    for (i = 0; i < count; i++)
+        sh->look_flags[i] = flags[i];
+    sh->flags_n = count;
+    drv_unlock(st);
+    return 0;
+}
+
+int drv_look_edits(const struct omk_look_edits *m)
+{
+    volatile shared_t *sh = shared();
+    u32 i, g, st, full, took, a, rgba[12], cur_idx;
+    u8 angle[12], ord[12];
+
+    if (!sh || !look_installed)
+        return -2;
+    if (!m || m->groups & ~(((1u << OMK_EDIT_GROUPS) - 1u) | (1u << OMK_EDIT_GRAIN) |
+                            (1u << OMK_EDIT_OPTICS) | (1u << OMK_EDIT_LENS) | (1u << OMK_EDIT_FAV)) ||
+        m->filter > 8 || m->level < 1 || m->level > 3)
+        return -1;
+    for (i = 0; i < 3; i++)
+        if (m->tone[i] < -7 || m->tone[i] > 7)
+            return -1;
+    for (i = 0; i < 12; i++)
+        if (m->vivid[i] < -5 || m->vivid[i] > 5)
+            return -1;
+    for (i = 0; i < 12; i++) {
+        a = (360u + YELLOW_HUE - m->vivid_hue[i] % 360u) % 360u;
+        angle[i] = (u8)(a * 2u / 5u);
+        rgba[i] = ((u32)m->vivid_rgb[i][0] << 24) | ((u32)m->vivid_rgb[i][1] << 16) |
+                  ((u32)m->vivid_rgb[i][2] << 8) | 0xffu;
+    }
+    ed_order(angle, ord);
+    st = drv_lock();
+    cur_idx = sh->look_index;
+    if (m->entry != cur_idx) {
+        drv_unlock(st);
+        return 0;
+    }
+    full = !sh->ed_known || sh->ed_stale || sh->ed_entry != m->entry || sh->ed_groups != m->groups;
+    sh->ed_known = 1;
+    sh->ed_entry = m->entry;
+    sh->ed_groups = m->groups;
+    sh->ed_edited = m->edited;
+    for (i = 0; i < 3; i++)
+        sh->ed_pub_tone[i] = m->tone[i];
+    for (i = 0; i < 12; i++) {
+        sh->ed_pub_vivid[i] = m->vivid[i];
+        sh->ed_base[i] = m->vivid_base[i];
+        sh->ed_angle[i] = angle[i];
+        sh->ed_ord[i] = ord[i];
+        sh->ed_rgba[i] = rgba[i];
+    }
+    sh->ed_pub_filter = m->filter;
+    sh->ed_pub_level = m->level;
+    for (i = 0; i < 64; i++)
+        sh->ed_curve[i] = m->curve[i];
+    sh->ed_mask = m->vivid_mask & 0x0fffu;
+    took = 0;
+    for (g = 0; g < OMK_EDIT_GROUPS; g++) {
+        if (!full && sh->ed_hold_t[g] && drv_ticks_since(sh->ed_hold_t[g]) < ED_HOLD_US)
+            continue;
+        sh->ed_hold_t[g] = 0;
+        took = 1;
+        if (g == OMK_EDIT_TONE)
+            for (i = 0; i < 3; i++)
+                sh->ed_view_tone[i] = sh->ed_pub_tone[i];
+        else if (g == OMK_EDIT_VIVID)
+            for (i = 0; i < 12; i++)
+                sh->ed_view_vivid[i] = sh->ed_pub_vivid[i];
+        else if (g == OMK_EDIT_LEVEL) {
+            sh->ed_view_filter = sh->ed_pub_filter;
+            sh->ed_view_level = sh->ed_pub_level;
+        }
+    }
+    if (full) {
+        sh->ed_vivid_cur = first_vivid_sector(sh);
+        sh->ed_vivid_all = 0;
+        sh->ed_tone_mid = 0;
+    }
+    sh->ed_stale = 0;
+    if (took && drv_gui_state() == GUI_CC_EDITOR &&
+        (sh->cc_page == CC_PAGE_LEVEL || sh->cc_page == CC_PAGE_VIVID || sh->cc_page == CC_PAGE_CURVE))
+        cc_publish(sh);
+    drv_unlock(st);
+    return 0;
+}
+
+int drv_look_favs(const struct omk_look_favs *f)
+{
+    volatile shared_t *sh = shared();
+    const u8 *src = (const u8 *)f;
+    volatile u8 *dst;
+    u32 i, st, boot = 0;
+
+    if (!look_installed || !sh || !f || f->count > OMK_FAV_MAX || f->max > OMK_FAV_MAX ||
+        f->last > f->count || f->match > f->count || f->on > f->count)
+        return -1;
+    for (i = 0; i < OMK_LOOK_MAX; i++)
+        if (f->match_of[i] > f->count)
+            return -1;
+    st = drv_lock();
+    sh->fav_ok = 1;
+    if (!sh->fav_boot_done) {
+        sh->fav_boot_done = 1;
+        boot = f->on && f->slot[f->on - 1].entry < sh->look_count;
+    }
+    dst = (volatile u8 *)&sh->fv;
+    for (i = 0; i < sizeof(*f); i++)
+        dst[i] = src[i];
+    if (!sh->fav_hold || drv_ticks_since(sh->fav_hold) >= ED_HOLD_US ||
+        (f->count == sh->fav_count_ui && f->match == sh->fav_match_ui)) {
+        sh->fav_count_ui = f->count;
+        sh->fav_match_ui = f->match;
+        sh->fav_hold = 0;
+    }
+    if (boot) {
+        sh->fav_work = sh->look_index;
+        sh->fav_slot = f->on;
+        sh->look_index = f->slot[f->on - 1].entry;
+        sh->fav_live = 1;
+        sh->fav_match_ui = f->on;
+    }
+    if (drv_gui_state() == GUI_CC_EDITOR &&
+        (sh->cc_page == CC_PAGE_PRESET || sh->cc_page == CC_PAGE_FAV))
+        cc_publish(sh);
+    drv_unlock(st);
+    return 0;
+}
+
+void drv_look_settle(void) {}
+u32 drv_look_due_ms(void) { return 0; }
+
 u32 drv_look_edit_take(u32 *ev, u32 max, u32 *lost)
 {
     volatile shared_t *sh = shared();
-    u32 n = 0, st;
+    u32 n = 0, st, g;
 
     if (lost)
         *lost = 0;
@@ -1262,6 +2083,11 @@ u32 drv_look_edit_take(u32 *ev, u32 max, u32 *lost)
     st = drv_lock();
     if (sh->grain_hold && drv_ticks_since(sh->grain_hold) >= G_HOLD_US)
         sh->grain_hold = 0;
+    for (g = 0; g < OMK_EDIT_GROUPS; g++)
+        if (sh->ed_hold_t[g] && drv_ticks_since(sh->ed_hold_t[g]) >= ED_HOLD_US)
+            sh->ed_hold_t[g] = 0;
+    if (sh->fav_hold && drv_ticks_since(sh->fav_hold) >= ED_HOLD_US)
+        sh->fav_hold = 0;
     while (n < max && sh->ed_tail != sh->ed_head)
         ev[n++] = sh->ed_ring[sh->ed_tail++ % ED_RING];
     if (lost)

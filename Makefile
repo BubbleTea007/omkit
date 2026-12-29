@@ -108,7 +108,7 @@ endif
 
 # edtrig.h, texfill.h: plain C parts of the driver that the host tests run as they are (tests/host)
 ifeq ($(PLATFORM),om5m1/fw1200)
-$(OUT)/editor.o: src/platform/$(PLATFORM)/editor.c src/platform/$(PLATFORM)/capfont.h src/core/include/*.h src/sdk/include/*.h
+$(OUT)/editor.o: src/platform/$(PLATFORM)/editor.c src/platform/$(PLATFORM)/edtrig.h src/platform/$(PLATFORM)/capfont.h src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 else

@@ -21,15 +21,10 @@ void drv_imp_stats(u32 *lines, u32 *selects, u32 *skipped, u32 *last_prof, u32 *
     if (bad) *bad = 0;
 }
 
-u32 drv_look_due_ms(void) { return 0; }
-int drv_look_edits(const struct omk_look_edits *e) { (void)e; return -1; }
-int drv_look_favs(const struct omk_look_favs *f) { (void)f; return -1; }
-int drv_look_flags(const u8 *flags, u32 count) { (void)flags; (void)count; return -1; }
 int drv_look_lens(u32 entry, u32 type, u32 variant) { (void)entry; (void)type; (void)variant; return -1; }
 int drv_look_lens_types(const char *const *names, u32 count) { (void)names; (void)count; return -1; }
 int drv_look_optics(u32 entry, const u8 *strength) { (void)entry; (void)strength; return -1; }
 void drv_look_rows(int on) { (void)on; }
-void drv_look_settle(void) {}
 
 int drv_prof_count(u32 *colors, u32 *monos) {
     if (colors) *colors = 0;
