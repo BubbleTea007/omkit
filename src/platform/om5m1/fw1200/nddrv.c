@@ -21,11 +21,6 @@
 #define REC_ELEM 14                         /* u16: element size (2 = u16 on E144) */
 #define STOCK_ND_VALUES 0x6050a22cu         /* u16 {1, 2, 3, 4} */
 
-#define UI_VT 0x60bb761cu                   /* UI settings object vtable */
-#define UI_WRITE 0x608efbf8u                /* +0: d0 id, d1 kind, a0 obj, a1 value */
-#define UI_WRITE4 0x608eff23u               /* +4: d0 id, a0 obj, a1 value */
-#define UI_READ 0x608ef1fau                 /* +8: d0 id, a0 obj, a1 where -> d0 0 ok */
-
 #define SLOW_SITE 0x60238f72u               /* cmp 1,d0; beq +12; cmp 2,d0 */
 #define SEL_SITE 0x60239b03u                /* cmp 3,d0; beq +15; cmp 4,d0 */
 #define TOTAL_SITE 0x60239b75u              /* mov (0xa26b0864),d1 */
@@ -40,9 +35,6 @@ extern void drv_tramp_nd_slow(void);
 extern void drv_tramp_nd_total(void);
 extern void drv_tramp_nd_frame(void);
 extern void drv_tramp_nd_number(void);
-extern void drv_nd_ui_read_thunk(void);
-extern void drv_nd_ui_write_thunk(void);
-extern void drv_nd_ui_write4_thunk(void);
 
 /* E144 stores 1682's range values as u16 (elem = 2), NOT u8 */
 static const u16 nd_values[ND_MAX] = {1, 2, 3, 4, 5};
@@ -91,31 +83,7 @@ static int rec_cached(u32 rec, const void *values, u32 n, u32 elem)
            *(volatile const u16 *)(rec + REC_SIZE) == n * elem;
 }
 
-static int vt_stock(void)
-{
-    return *mem32(UI_VT) == UI_WRITE && *mem32(UI_VT + 4) == UI_WRITE4 && *mem32(UI_VT + 8) == UI_READ;
-}
-
-static int vt_ours(void)
-{
-    return *mem32(UI_VT) == (u32)drv_nd_ui_write_thunk &&
-           *mem32(UI_VT + 4) == (u32)drv_nd_ui_write4_thunk &&
-           *mem32(UI_VT + 8) == (u32)drv_nd_ui_read_thunk;
-}
-
-static int vt_put(void)
-{
-    if (drv_code_word(UI_VT, UI_WRITE, (u32)drv_nd_ui_write_thunk))
-        return 1;
-    if (drv_code_word(UI_VT + 4, UI_WRITE4, (u32)drv_nd_ui_write4_thunk))
-        return 2;
-    if (drv_code_word(UI_VT + 8, UI_READ, (u32)drv_nd_ui_read_thunk))
-        return 3;
-    drv_dcache_evict();
-    return 0;
-}
-
-/* Called by thunks.s for UI_VT +0/+4/+8 */
+/* Called by pictprof.c's shared UI_VT handlers */
 u32 drv_nd_ui_read(u32 id, u32 stored)
 {
     if (id != ID_ND)
@@ -196,9 +164,6 @@ int drv_nd_install(u32 m, u32 choice)
     if (*(volatile const u8 *)(TOTAL_SITE + 5 + UNCACHED) != 0xa2 ||
         *(volatile const u8 *)(FRAME_SITE + 5 + UNCACHED) != 0xa2)
         return nd_unexpected("the lookup sites (0x60239b75/0x60239bf5)");
-    if (!vt_stock())
-        return nd_unexpected("the UI settings vtable (0x60bb761c)");
-
     /* Frame limit first: alone it changes nothing until SEL_SITE emits 5 EV steps */
     rc = nd_jump(SLOW_SITE, slow, drv_tramp_nd_slow);
     if (!rc)
@@ -217,10 +182,10 @@ int drv_nd_install(u32 m, u32 choice)
     *shared_word(SH_CP) = 0;
     *shared_word(SH_MAX) = m;               /* before UI_VT and range record */
 
-    rc = vt_put();
+    rc = drv_ui_share();
     if (rc) {
         *shared_word(SH_MAX) = 0;
-        log_printf(OMK_LOG_WARN, "live nd: UI_VT patch failed (%d)", rc);
+        log_printf(OMK_LOG_WARN, "live nd: UI_VT share failed (%d)", rc);
         return 2;
     }
 
@@ -467,7 +432,7 @@ int drv_nd_service(void)
         pics_build();
     if (pics_put())
         r = 1;
-    if (!vt_ours() && vt_stock() && !vt_put())
+    if (drv_ui_share_service())
         r = 1;
     return r;
 }

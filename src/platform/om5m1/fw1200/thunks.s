@@ -13,7 +13,10 @@
 	.global	_drv_tramp_off, _drv_tramp_card, _drv_tramp_sleep, _drv_tramp_gate, _drv_tramp_wake
 	.global	_drv_fw_mode_tone, _drv_fw_mode_k, _drv_tramp_isp_w, _drv_tramp_isp_b
 	.global	_drv_tramp_nd, _drv_tramp_nd_slow, _drv_tramp_nd_total, _drv_tramp_nd_frame, _drv_tramp_nd_number
-	.global	_drv_nd_ui_read_thunk, _drv_nd_ui_write_thunk, _drv_nd_ui_write4_thunk
+	.global	_drv_ui_read, _drv_ui_write, _drv_ui_write4, _drv_tramp_take
+	.global	_drv_tramp_c3d, _drv_c3d_swap
+	.global	_drv_vg_create_path, _drv_vg_clear_path, _drv_vg_append, _drv_vg_draw_path, _drv_vg_destroy_path, _drv_vg_create_paint
+	.global	_drv_vg_set_color, _drv_vg_set_paint, _drv_vg_destroy_paint, _drv_vg_seti, _drv_vg_setfv, _drv_vg_setf, _drv_vg_load_identity, _drv_vg_clear
 	.global	_drv_tramp_ndp_frame, _drv_tramp_ndp_req, _drv_tramp_ndp_done
 	.global	_drv_fw_buf_alloc, _drv_fw_buf_release, _drv_fw_buf_addr, _drv_fw_buf_free
 	.global	_drv_fw_nd_merge, _drv_fw_nd_limit
@@ -520,10 +523,11 @@ _drv_tramp_nd_frame:
 	.byte	0xfc,0xa5,0x64,0x08,0x6b,0xa2	# displaced: mov (0xa26b0864),d1
 	jmp	nd_frame_back
 
-# UI_VT +8 read: d0=id, a0=obj, a1=where -> d0=0 ok. Virtualizes 1682: 4 -> 5 (ND32).
-_drv_nd_ui_read_thunk:
+# Unified UI_VT hooks (shared by pictprof.c and nddrv.c).
+# Method +8 read: d0=id, a0=obj, a1=where -> d0=0 ok. Passes caller return address (ra) to _drv_ui_read_fix.
+_drv_ui_read:
 	movm	[d2,d3,a2,a3],(sp)
-	add	-8,sp
+	add	-12,sp				# (0,sp) calls slot, (28,sp) caller return address
 	mov	d0,d2
 	mov	a1,a2
 	mov	orig_ui_read,a3
@@ -533,63 +537,105 @@ _drv_nd_ui_read_thunk:
 	bne	1f
 	mov	d2,d0
 	exthu	d0
-	cmp	1682,d0
-	bne	1f
-	mov	(a2),d1
+	mov	a2,d1
 	add	-32,sp
-	call	_drv_nd_ui_read,[],0
+	mov	(60,sp),a0			# arg 2: ra (28 + 32)
+	mov	a0,(12,sp)
+	call	_drv_ui_read_fix,[],0
 	add	32,sp
-	mov	d0,(a2)
 1:	mov	d3,d0
-	ret	[d2,d3,a2,a3],24
+	ret	[d2,d3,a2,a3],28
 
-# UI_VT +0 write: d0=id, d1=kind (0=value), a0=obj, a1=value. Virtualizes 1682: 5 -> 4 (ND16).
-_drv_nd_ui_write_thunk:
+# Method +0 write: d0=id, d1=kind (0=value), a0=obj, a1=value.
+_drv_ui_write:
 	movm	[d2,d3,a2,a3],(sp)
-	add	-16,sp
-	mov	a0,(4,sp)
-	mov	d0,(8,sp)
-	mov	d1,(12,sp)
-	mov	a1,a2
+	add	-24,sp				# (40,sp) caller return address
+	mov	d0,(4,sp)
+	mov	d1,(8,sp)
+	mov	a0,(12,sp)
+	mov	a1,(16,sp)
+	add	-32,sp
+	mov	a1,(12,sp)			# arg 2: value
+	mov	(72,sp),a0			# arg 3: ra (40 + 32)
+	mov	a0,(16,sp)
+	call	_drv_ui_swallow,[],0
+	add	32,sp
+	cmp	0,d0
+	beq	2f
+	clr	d0
+	ret	[d2,d3,a2,a3],40
+2:	mov	(4,sp),d0
+	mov	(8,sp),d1
+	mov	(16,sp),a1
 	cmp	0,d1
 	bne	1f
 	exthu	d0
-	cmp	1682,d0
-	bne	1f
-	mov	a2,d1
+	mov	a1,d1
 	add	-32,sp
-	call	_drv_nd_ui_write,[],0
+	mov	(72,sp),a0			# arg 2: ra (40 + 32)
+	mov	a0,(12,sp)
+	call	_drv_ui_write_fix,[],0
 	add	32,sp
-	mov	d0,a2
-1:	mov	(4,sp),a0
-	mov	(8,sp),d0
-	mov	(12,sp),d1
-	mov	a2,a1
+	mov	d0,(16,sp)
+1:	mov	(4,sp),d0
+	mov	(8,sp),d1
+	mov	(12,sp),a0
+	mov	(16,sp),a1
 	mov	orig_ui_write,a3
 	calls	(a3)
-	ret	[d2,d3,a2,a3],32
+	ret	[d2,d3,a2,a3],40
 
-# UI_VT +4 write4: d0=id, a0=obj, a1=value. Always kind 0.
-_drv_nd_ui_write4_thunk:
+# Method +4 write4: d0=id, a0=obj, a1=value. Always kind 0.
+_drv_ui_write4:
 	movm	[d2,d3,a2,a3],(sp)
-	add	-12,sp
-	mov	a0,(4,sp)
-	mov	d0,(8,sp)
-	mov	a1,a2
-	exthu	d0
-	cmp	1682,d0
-	bne	1f
-	mov	a2,d1
+	add	-24,sp				# (40,sp) caller return address
+	mov	d0,(4,sp)
+	mov	d1,(8,sp)
+	mov	a0,(12,sp)
+	mov	a1,(16,sp)
 	add	-32,sp
-	call	_drv_nd_ui_write,[],0
+	clr	d1				# kind = 0
+	mov	a1,(12,sp)			# arg 2: value
+	mov	(72,sp),a0			# arg 3: ra (40 + 32)
+	mov	a0,(16,sp)
+	call	_drv_ui_swallow,[],0
 	add	32,sp
-	mov	d0,a2
-1:	mov	(4,sp),a0
-	mov	(8,sp),d0
-	mov	a2,a1
+	cmp	0,d0
+	beq	2f
+	clr	d0
+	ret	[d2,d3,a2,a3],40
+2:	mov	(4,sp),d0
+	exthu	d0
+	mov	(16,sp),d1
+	add	-32,sp
+	mov	(72,sp),a0			# arg 2: ra (40 + 32)
+	mov	a0,(12,sp)
+	call	_drv_ui_write_fix,[],0
+	add	32,sp
+	mov	d0,a1
+	mov	(4,sp),d0
+	mov	(12,sp),a0
 	mov	orig_ui_write4,a3
 	calls	(a3)
-	ret	[d2,d3,a2,a3],28
+	ret	[d2,d3,a2,a3],40
+
+# Shooting parameter reader hook at 0x602c91e3: a0 is dead (displaced: mov (20,sp),a0; clr d2; mov d0,(28840,a0)).
+_drv_tramp_take:
+	mov	(20,sp),a0
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	mov	a0,d0
+	call	_drv_take_filter,[],0
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0x5c,0x14,0x08,0xfa,0x10,0xa8,0x70	# displaced: mov (20,sp),a0; clr d2; mov d0,(28840,a0)
+	jmp	take_back
 
 # ---------------------------------------------------------------------------------------------------------------
 # Live ND32 ISEQ job-11 batched merge (nddrv.c, E144 v1.2).
@@ -741,4 +787,127 @@ _drv_fw_nd_limit:
 	call	f_nd_limit,[d2,d3,a2,a3],44
 	add	4,sp
 	exthu	d0
+	rets
+
+# C3D_MAIN Color Creator renderer hook @ 0x60ccf624 (CPU 1, single icache line 0x60ccf620..0x60ccf62f).
+# Caller frame: call 0x60ccf61d,[d2,d3,a2,a3],212. At 0x60ccf624, a0->a2 and mov 0x60f712d0,a1 already ran.
+_drv_tramp_c3d:
+	mov	_drv_edp_shared+0x40000000,a1
+	mov	(4,a1),d0
+	inc	d0
+	mov	d0,(4,a1)
+	movhu	(0x8050),d0
+	mov	d0,(8,a1)
+	add	-32,sp
+	call	_drv_edp_draw,[],0
+	add	32,sp
+	cmp	0,d0
+	beq	1f
+	ret	[d2,d3,a2,a3],212
+1:	mov	0x60f712d0,a1
+	.byte	0x3c,0x20,0x18,0x85,0xf0	# displaced: mov sp,a0; add 24,a0; mov -16,d1
+	jmp	c3d_back
+
+# OpenVG 1.1 direct entries (editor.c, CPU 1). Addresses in fw.ld (identical to om5m2 fw 1.1).
+_drv_vg_create_path:
+	add	-16,sp
+	mov	(36,sp),a0
+	mov	a0,(4,sp)
+	mov	(40,sp),a0
+	mov	a0,(8,sp)
+	mov	(44,sp),a0
+	mov	a0,(12,sp)
+	mov	(28,sp),a0
+	mov	(32,sp),a1
+	call	vg_create_path,[d2,d3,a2,a3],36
+	add	16,sp
+	rets
+
+_drv_vg_clear_path:
+	add	-4,sp
+	call	vg_clear_path,[d2,d3],12
+	add	4,sp
+	rets
+
+_drv_vg_append:
+	mov	(12,sp),a0
+	mov	(16,sp),a1
+	add	-4,sp
+	call	vg_append,[d2,d3,a2,a3],28
+	add	4,sp
+	rets
+
+_drv_vg_draw_path:
+	add	-4,sp
+	call	vg_draw_path,[d2,d3,a2,a3],32
+	add	4,sp
+	rets
+
+_drv_vg_destroy_path:
+	add	-4,sp
+	call	vg_destroy_path,[d2],8
+	add	4,sp
+	rets
+
+_drv_vg_create_paint:
+	add	-4,sp
+	call	vg_create_paint,[],4
+	add	4,sp
+	rets
+
+_drv_vg_set_color:
+	add	-4,sp
+	call	vg_set_color,[d2,d3],12
+	add	4,sp
+	rets
+
+_drv_vg_set_paint:
+	add	-4,sp
+	call	vg_set_paint,[d2,d3],12
+	add	4,sp
+	rets
+
+_drv_vg_destroy_paint:
+	add	-4,sp
+	call	vg_destroy_paint,[d2],8
+	add	4,sp
+	rets
+
+_drv_vg_seti:
+	add	-4,sp
+	call	vg_seti,[d2,d3],12
+	add	4,sp
+	rets
+
+_drv_vg_setfv:
+	mov	(12,sp),a0
+	add	-4,sp
+	call	vg_setfv,[d2,d3,a2],16
+	add	4,sp
+	rets
+
+_drv_vg_setf:
+	add	-4,sp
+	call	vg_setf,[d2,d3],12
+	add	4,sp
+	rets
+
+_drv_vg_load_identity:
+	add	-4,sp
+	call	vg_load_identity,[],4
+	add	4,sp
+	rets
+
+_drv_vg_clear:
+	mov	(12,sp),a0
+	mov	(16,sp),a1
+	add	-4,sp
+	call	vg_clear,[d2,d3,a2,a3],28
+	add	4,sp
+	rets
+
+_drv_c3d_swap:
+	add	-4,sp
+	call	c3d_swap,[],4
+	add	4,sp
 	rets

@@ -44,6 +44,27 @@ fw_mode_k      = 0x603e226a;
 isp_w_back     = 0x60377ac9;   /* H2 register writer (0x60377ac3 + 6) */
 isp_b_back     = 0x603e4165;   /* H1 colour builder (0x603e4160 + 5) */
 
+/* Shooting parameter reader hook for EXIF UserComment (pictprof.c) */
+take_back      = 0x602c91ea;   /* 0x602c91e3 + 7 */
+
+/* C3D OpenVG Color Creator renderer (editor.c, CPU 1) */
+c3d_back         = 0x60ccf629;   /* 0x60ccf624 + 5 (single icache line 0x60ccf620..0x60ccf62f) */
+c3d_swap         = 0x60ccf239;   /* eglSwapBuffers(display, surface) wrapper */
+vg_create_path   = 0x613dab09;
+vg_clear_path    = 0x613dab37;
+vg_append        = 0x613dabd5;
+vg_draw_path     = 0x613dacf8;
+vg_destroy_path  = 0x613dab53;
+vg_create_paint  = 0x613dad41;
+vg_set_color     = 0x613dadc0;
+vg_set_paint     = 0x613dad89;
+vg_destroy_paint = 0x613dad5a;
+vg_seti          = 0x613da315;
+vg_setfv         = 0x613da331;
+vg_setf          = 0x613da2f9;
+vg_load_identity = 0x613da235;
+vg_clear         = 0x613daad8;
+
 /* Lightweight Live ND32 hooks and UI_VT methods (nddrv.c) */
 nd_slow_one    = 0x60238f80;   /* nd_slow case 1 (32 s) */
 nd_slow_back   = 0x60238f78;   /* nd_slow after cmp 2,d0 */

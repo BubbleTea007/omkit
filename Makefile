@@ -39,7 +39,7 @@ DEBUG_OBJS := taskdump.o dring.o debug.o shoot.o uiscript.o handsfree.o memprobe
 DEBUG_DRV_OBJS := fxprobe.o
 CORE_OBJS := main.o clock.o mem.o cfg.o log.o store.o util.o module.o svc.o hook.o ext.o event.o api.o power.o prof.o look.o isp.o grain.o dsp.o lens.o nd.o fxphase.o $(if $(filter debug,$(BUILD)),$(DEBUG_OBJS))
 ifeq ($(PLATFORM),om5m1/fw1200)
-DRV_OBJS := drv.o sites.o ispdrv.o nddrv.o stubs.o thunks.o
+DRV_OBJS := drv.o sites.o pictprof.o editor.o ispdrv.o nddrv.o stubs.o thunks.o
 CORE_LD := src/platform/$(PLATFORM)/core.ld
 else
 DRV_OBJS := drv.o sites.o pictprof.o editor.o import.o ptp.o ispdrv.o graindrv.o nddrv.o fxlease.o fxraw.o $(if $(filter debug,$(BUILD)),$(DEBUG_DRV_OBJS)) dspdrv.o kernel.o thunks.o
@@ -96,14 +96,26 @@ $(OUT)/stubs.o: src/platform/$(PLATFORM)/stubs.c src/core/include/*.h src/sdk/in
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 
+ifeq ($(PLATFORM),om5m1/fw1200)
+$(OUT)/pictprof.o: src/platform/$(PLATFORM)/pictprof.c src/core/include/*.h src/sdk/include/*.h
+	@mkdir -p $(OUT)
+	$(TC)gcc $(CFLAGS) -c $< -o $@
+else
 $(OUT)/pictprof.o: src/platform/$(PLATFORM)/pictprof.c src/platform/$(PLATFORM)/hint.h src/platform/$(PLATFORM)/hintfont.h src/platform/$(PLATFORM)/rowsw.h src/platform/$(PLATFORM)/lookcol.h src/platform/$(PLATFORM)/dial2.h src/platform/$(PLATFORM)/favstep.h src/platform/$(PLATFORM)/filtrow.h src/platform/$(PLATFORM)/profshot.h src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
+endif
 
 # edtrig.h, texfill.h: plain C parts of the driver that the host tests run as they are (tests/host)
+ifeq ($(PLATFORM),om5m1/fw1200)
+$(OUT)/editor.o: src/platform/$(PLATFORM)/editor.c src/platform/$(PLATFORM)/capfont.h src/core/include/*.h src/sdk/include/*.h
+	@mkdir -p $(OUT)
+	$(TC)gcc $(CFLAGS) -c $< -o $@
+else
 $(OUT)/editor.o: src/platform/$(PLATFORM)/editor.c src/platform/$(PLATFORM)/edtrig.h src/platform/$(PLATFORM)/hint.h src/platform/$(PLATFORM)/capfont.h src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
+endif
 
 $(OUT)/sites.o: src/platform/$(PLATFORM)/sites.c src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)

@@ -24,6 +24,8 @@ static const span_t jumps[] = {
     {0x6067e721, 5},                        /* Live ND ISEQ light done (debug) */
     {0x6067e7c0, 5},                        /* Live ND ISEQ dark done (debug) */
     {0x6040dc41, 6},                        /* Live ND pool alloc (debug) */
+    {0x602c91e3, 7},                        /* shooting parameter reader S (EXIF UserComment) */
+    {0x60ccf624, 5},                        /* C3D_MAIN Color Creator renderer (editor.c, CPU 1) */
 };
 
 static const span_t data[] = {

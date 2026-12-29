@@ -10,9 +10,6 @@ void drv_draw_service(u32 now) { (void)now; }
 int drv_dsp_init(void) { return -2; }
 int drv_dsp_restore(void) { return -2; }
 
-void drv_edp_service(void) {}
-int drv_exif_text(const char *t) { (void)t; return -1; }
-
 void drv_fxr_lens(u32 set) { (void)set; }
 void drv_fxr_look(u32 bloom, u32 halation, u32 mono) { (void)bloom; (void)halation; (void)mono; }
 void drv_fxr_service(u32 now, int busy) { (void)now; (void)busy; }
@@ -36,8 +33,6 @@ void drv_imp_stats(u32 *lines, u32 *selects, u32 *skipped, u32 *last_prof, u32 *
     if (bad) *bad = 0;
 }
 
-int drv_look_active(void) { return 0; }
-int drv_look_art(u32 index, const void *data, u32 size) { (void)index; (void)data; (void)size; return -1; }
 u32 drv_look_due_ms(void) { return 0; }
 u32 drv_look_edit_take(u32 *ev, u32 max, u32 *lost) {
     (void)ev; (void)max;
@@ -49,23 +44,12 @@ int drv_look_favs(const struct omk_look_favs *f) { (void)f; return -1; }
 int drv_look_flags(const u8 *flags, u32 count) { (void)flags; (void)count; return -1; }
 int drv_look_grain(u32 entry, s32 tile, u32 level) { (void)entry; (void)tile; (void)level; return -1; }
 int drv_look_grain_tiles(const char *const *names, u32 count) { (void)names; (void)count; return -1; }
-int drv_look_install(int cache_inv, const char *slot) { (void)cache_inv; (void)slot; return -1; }
 int drv_look_lens(u32 entry, u32 type, u32 variant) { (void)entry; (void)type; (void)variant; return -1; }
 int drv_look_lens_types(const char *const *names, u32 count) { (void)names; (void)count; return -1; }
-int drv_look_list(const char *const *names, u32 count, u32 current) { (void)names; (void)count; (void)current; return -1; }
-u32 drv_look_mode(void) { return 0; }
-int drv_look_name(const char *text) { (void)text; return -1; }
 int drv_look_optics(u32 entry, const u8 *strength) { (void)entry; (void)strength; return -1; }
-int drv_look_picture(u32 pic, u32 w, u32 h, const u8 *pixels) { (void)pic; (void)w; (void)h; (void)pixels; return -1; }
-int drv_look_picture_size(u32 pic, u32 *w, u32 *h) { (void)pic; (void)w; (void)h; return -1; }
 void drv_look_rows(int on) { (void)on; }
-void drv_look_set(int on) { (void)on; }
 void drv_look_settle(void) {}
-int drv_look_slot(const char *slot) { (void)slot; return -1; }
-const char *drv_look_slots(void) { return ""; }
-void drv_look_stats(drv_look_info *st) { (void)st; }
 
-int drv_prof_base(void) { return 0; }
 int drv_prof_count(u32 *colors, u32 *monos) {
     if (colors) *colors = 0;
     if (monos) *monos = 0;
@@ -80,10 +64,7 @@ int drv_prof_picture(u32 pic, u32 w, u32 h, const u8 *pixels) { (void)pic; (void
 int drv_prof_picture_fresh(u32 pic) { (void)pic; return 0; }
 int drv_prof_picture_size(u32 pic, u32 *w, u32 *h) { (void)pic; (void)w; (void)h; return -1; }
 void drv_prof_prepare(void) {}
-int drv_prof_service(void) { return 0; }
 void drv_prof_set(u32 prof) { (void)prof; }
-void drv_prof_stats(drv_prof_info *st) { (void)st; }
-u32 drv_prof_stored_mode(void) { return 0; }
 int drv_prof_take_recent(void) { return 0; }
 void drv_prof_ui_hide(int on) { (void)on; }
 
