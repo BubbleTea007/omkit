@@ -94,3 +94,8 @@ f_buf_addr     = 0x6040dfd3;   /* call [d2,d3,a2,a3],44 */
 f_buf_free     = 0x6040e2ae;   /* call [d2,d3,a2,a3],48 */
 f_nd_merge     = 0x60328849;   /* call [a2],12 */
 f_nd_limit     = 0x6059cb7b;   /* call [d2,d3,a2,a3],44 */
+
+/* Debug build helpers (OMK_DEBUG) */
+f_rename        = 0x606ab83c;   /* call [d2,d3,a2,a3],36 */
+f_dcache_inv    = 0x60844274;   /* call [d2,d3,a2,a3],28 */
+f_reset_request = 0x60058ab4;   /* retf [],0 (watchdog reset request) */

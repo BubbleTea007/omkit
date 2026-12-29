@@ -269,6 +269,15 @@ void drv_edp_stats(u32 *items, u32 *renders, u32 *cpu, u32 *drawn, u32 *failed)
     if (failed) *failed = e[EDP_FAILED];
 }
 
+#ifdef OMK_DEBUG
+void drv_edp_gaps(u32 *min, u32 *last, u32 *count)
+{
+    if (min) *min = 0;
+    if (last) *last = 0;
+    if (count) *count = 0;
+}
+#endif
+
 /* ------------------------------------------------------------------------------------------------------------------
  * CPU 1 OpenVG 1.1 renderer (called from _drv_tramp_c3d in C3D_MAIN) */
 u32 drv_vg_create_path(u32 format, u32 type, u32 scale, u32 bias, u32 seg_hint, u32 coord_hint, u32 caps);

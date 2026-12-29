@@ -417,12 +417,14 @@ int drv_exif_text(const char *t)
     return 0;
 }
 
+#ifdef OMK_DEBUG
 u32 drv_exif_count(void)
 {
     volatile shared_t *sh = shared();
 
     return sh ? sh->exif_put : 0;
 }
+#endif
 
 /* Slot name replacement in loaded UTF-16LE language table (STR_RECORD) */
 static int look_text_put(void)

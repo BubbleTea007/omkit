@@ -616,3 +616,50 @@ void drv_offers(void)
 {
     /* No platform-specific services in minimal bring-up. */
 }
+
+#ifdef OMK_DEBUG
+int drv_dcache_inv_fw(u32 addr, u32 len);
+void drv_fw_reset(u32 cause);
+
+int drv_ui_probe(u32 *app, u32 *keys)
+{
+    return drv_ui_state(app, keys);
+}
+
+int drv_dcache_inv(u32 addr, u32 len)
+{
+    if (!len || addr < GUARD_LO || addr + len < addr || addr + len > GUARD_HI)
+        return -1;
+    drv_dcache_inv_fw(addr, len);
+    return 0;
+}
+
+void drv_reset(u32 cause)
+{
+    drv_fw_reset(cause);
+    for (;;)
+        drv_sleep(1000);
+}
+
+const volatile u8 *drv_mem_readable(u32 addr, u32 len)
+{
+    if (!len || addr + len < addr)
+        return 0;
+    if (addr >= 0x60000000u && addr + len <= 0x64000000u)
+        return (const volatile u8 *)(addr + UNCACHED);
+    if (addr >= 0xa0000000u && addr + len <= 0xa8000000u)
+        return (const volatile u8 *)addr;
+    return 0;
+}
+
+u32 drv_ev_other_cpu(u32 event)
+{
+    (void)event;
+    return 0;
+}
+
+u32 drv_restart_cause(void)
+{
+    return *(const volatile u32 *)0x8ff000b0u;
+}
+#endif

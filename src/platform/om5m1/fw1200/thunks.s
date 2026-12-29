@@ -735,6 +735,27 @@ _drv_tramp_ndp_alloc:
 	movm	(sp),[d2,d3,a2,a3,other]
 	.byte	0xfc,0xcf,0x02,0x9b,0x00,0x00	# displaced: mov 39682,d3
 	jmp	ndp_alloc_back
+
+	.global	_drv_rename, _drv_dcache_inv_fw, _drv_fw_reset
+_drv_rename:
+	mov	d0,a0
+	mov	d1,a1
+	add	-4,sp
+	call	f_rename,[d2,d3,a2,a3],36
+	add	4,sp
+	rets
+
+_drv_dcache_inv_fw:
+	add	-4,sp
+	call	f_dcache_inv,[d2,d3,a2,a3],28
+	add	4,sp
+	rets
+
+_drv_fw_reset:
+	add	-4,sp
+	call	f_reset_request,[],0
+	add	4,sp
+	rets
 	.endif
 
 # End callback of OMKit's own job-11 merge request: a0 ctx, d0 result

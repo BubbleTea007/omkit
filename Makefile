@@ -187,20 +187,28 @@ $(OUT)/CORE.BIN: $(OUT)/core.body
 # checked the same way by tools/dspset.py), and OMKIT.INI: core's own sample (src/core/cfg.c) with the bundled modules on, made by
 # tools/cardini.py, so that the modules run from the first start (core writes its sample, which loads no module,
 # only when the card has no OMKIT.INI). RELEASE_MODULES: name:version, in load order
+ifeq ($(PLATFORM),om5m1/fw1200)
+RELEASE_MODULES := filmlook:1.15 livend:1.0
+BUILDCHECK_FLAGS := --no-raw
+else
 RELEASE_MODULES := creatprf:1.8 filmlook:1.15 livend:1.0
+BUILDCHECK_FLAGS :=
+endif
 CARD := $(OUT)/card/OMKIT
 
 card: $(OUT)/CORE.BIN
 	rm -rf $(CARD)
 	mkdir -p $(CARD)/MODULES
 	cp $(OUT)/CORE.BIN $(CARD)/
-	for mv in $(RELEASE_MODULES); do m=$${mv%%:*}; $(MAKE) -C src/modules MOD=$$m VERSION=$${mv#*:} BUILD=$(BUILD) OUT=$(abspath $(CARD))/../build RES_OVER= && 		cp $(CARD)/../build/$$(echo $$m | tr a-z A-Z).OMM $(CARD)/MODULES/ || exit 1; done
+	for mv in $(RELEASE_MODULES); do m=$${mv%%:*}; $(MAKE) -C src/modules MOD=$$m VERSION=$${mv#*:} BUILD=$(BUILD) TC=$(TC) PYTHON=$(PYTHON) OUT=$(abspath $(CARD))/../build RES_OVER= && 		cp $(CARD)/../build/$$(echo $$m | tr a-z A-Z).OMM $(CARD)/MODULES/ || exit 1; done
 	rm -rf $(CARD)/../build
-	$(PYTHON) tools/buildcheck.py --kind $(BUILD) --map $(OUT)/core.map $(CARD)/CORE.BIN $(CARD)/MODULES/*.OMM
-	$(PYTHON) tools/grainset.py copy $(CARD)/GRAIN
+	$(PYTHON) tools/buildcheck.py $(BUILDCHECK_FLAGS) --kind $(BUILD) --map $(OUT)/core.map $(CARD)/CORE.BIN $(CARD)/MODULES/*.OMM
 	$(PYTHON) tools/presetset.py copy $(CARD)/FILMLOOK
+ifneq ($(PLATFORM),om5m1/fw1200)
+	$(PYTHON) tools/grainset.py copy $(CARD)/GRAIN
 	$(PYTHON) tools/dspset.py copy dsp $(CARD)/DSP
 	$(PYTHON) tools/dspset.py copy lens $(CARD)/LENS
+endif
 	$(PYTHON) tools/cardini.py write $(CARD)/OMKIT.INI $(RELEASE_MODULES)
 	cd $(CARD)/.. && find OMKIT -type f | sort | xargs sha256sum
 
