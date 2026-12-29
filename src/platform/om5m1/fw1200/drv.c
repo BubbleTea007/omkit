@@ -25,7 +25,11 @@
 #define JMP_LEN 5
 #define ICACHE_LINE 16
 #define DCACHE_LINE 16
-#define EVICT_FROM 0x60021020
+/* Section 7 data (LZ4-loaded, outside the DbgSup range), read through the cached view: 256 KiB evicts the 8 KiB data
+ * cache. NOT the main image at 0x60021020: the reset head's preload sources lie there (e.g. 0x6002f020 is copied to
+ * 0x619e1fe0 at boot) and a read of a preload source is a strict-mode init-read (om-emu src/lab/strict.mjs): on the
+ * camera the source need not hold the copied bytes. The value read here is discarded (sum), only the eviction matters. */
+#define EVICT_FROM 0x61100000
 #define EVICT_SIZE 0x40000
 
 /* Exact 8-byte prologues verified against analysis/om5_1200/main.expanded.bin (E144 v1.2). */
