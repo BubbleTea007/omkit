@@ -12,6 +12,11 @@
 	.global	_drv_tramp_s1
 	.global	_drv_tramp_off, _drv_tramp_card, _drv_tramp_sleep, _drv_tramp_gate, _drv_tramp_wake
 	.global	_drv_fw_mode_tone, _drv_fw_mode_k, _drv_tramp_isp_w, _drv_tramp_isp_b
+	.global	_drv_tramp_nd, _drv_tramp_nd_slow, _drv_tramp_nd_total, _drv_tramp_nd_frame, _drv_tramp_nd_number
+	.global	_drv_nd_ui_read_thunk, _drv_nd_ui_write_thunk, _drv_nd_ui_write4_thunk
+	.global	_drv_tramp_ndp_frame, _drv_tramp_ndp_req, _drv_tramp_ndp_done
+	.global	_drv_fw_buf_alloc, _drv_fw_buf_release, _drv_fw_buf_addr, _drv_fw_buf_free
+	.global	_drv_fw_nd_merge, _drv_fw_nd_limit
 
 	.section .text.start,"ax"
 _start:
@@ -360,3 +365,380 @@ _drv_tramp_isp_b:
 	.byte	0xf1,0xef,0x53,0xf0,0x07	# displaced: mov d3,a3; inc4 a3; mov (a3),a1
 	jmp	isp_b_back
 
+# ---------------------------------------------------------------------------------------------------------------
+# Lightweight Live ND32 (nddrv.c, E144 v1.2): max=5 (ND32), 1/8 s frame cap (max 4 s total), no custom merge.
+
+# Exposure step selector at 0x60239b03: displaced cmp 3,d0; beq +15; cmp 4,d0.
+_drv_tramp_nd:
+	cmp	3,d0
+	beq	1f
+	cmp	4,d0
+	beq	2f
+	cmp	5,d0
+	bne	3f
+	extb	d2
+	mov	d2,d1
+	asl2	d1
+	add	d2,d1				# 5 * d2 EV steps
+	mov	(84,sp),a0
+	movbu	d1,(a0)
+	jmp	nd_done
+1:	jmp	nd_three
+2:	jmp	nd_four
+3:	jmp	nd_bad
+
+# Slowest frame Tv for Live ND at 0x60238f72 (movbu (29,a0),d0 already ran).
+# With SH_LONG == 0: case 5 -> 768 (1/8 s, 4 s total max for 32 frames).
+# With SH_LONG != 0 (OMKit ISEQ merge active): case 5 -> -256 (2 s, 60 s total max) and fastest frame clamped to 1/32 s (1280).
+const_nd_eighth = 768
+const_nd_two = -256				# 2 s
+const_nd_fast = 1280				# 1/32 s
+	.macro	ND_FAST
+	movhu	(6,a1),d0
+	exth	d0
+	cmp	const_nd_fast,d0
+	ble	nd_fast_ok\@
+	mov	const_nd_fast,d0
+	movhu	d0,(6,a1)
+nd_fast_ok\@:
+	.endm
+_drv_tramp_nd_slow:
+	cmp	5,d0
+	beq	1f
+	cmp	1,d0
+	beq	2f
+	cmp	2,d0
+	jmp	nd_slow_back
+1:	mov	(_drv_nd_long+0x40000000),d0
+	cmp	0,d0
+	beq	3f
+	ND_FAST
+	mov	const_nd_two,d0			# 2 s
+	jmp	nd_slow_store
+3:	mov	const_nd_eighth,d0		# 1/8 s
+	jmp	nd_slow_store
+2:	jmp	nd_slow_one
+
+# Shot ND number read (prop 7761) at 0x6023afe5: virtualize 4 -> SH_NUMBER (5 for ND32).
+_drv_tramp_nd_number:
+	mov	7761,d0
+	mov	0,a0
+	clr	d1
+	call	nd_number_read,[d2,d3],12
+	extbu	d0
+	cmp	4,d0
+	bne	1f
+	mov	(_drv_nd_long+0x40000008),d1
+	cmp	0,d1
+	beq	1f
+	mov	d1,d0
+1:	jmp	nd_number_back
+
+# Helper: find index of 1/8 s (768) in table a0 if ND steps > 4 EV (sum > 1152).
+# off = stack bytes pushed by caller trampoline (4 or 8). Clobbers d0, d1, d2.
+	.macro	ND_EIGHTH_SP off
+	mov	(_drv_nd_long+0x40000000),d0
+	cmp	0,d0
+	bne	nd_none\@
+	movhu	(8,a0),d2
+	exth	d2
+	movhu	(6,a0),d0
+	exth	d0
+	sub	d0,d2
+	movbu	(20+\off,sp),d1
+	clr	d0
+nd_ev\@:
+	cmp	0,d1
+	beq	nd_evd\@
+	add	d2,d0
+	add	-1,d1
+	bra	nd_ev\@
+nd_evd\@:
+	cmp	1152,d0
+	ble	nd_none\@
+	movbu	(21+\off,sp),d2
+	mov	3,d1
+nd_find\@:
+	cmp	d2,d1
+	bhi	nd_none\@
+	mov	d1,d0
+	add	d0,d0
+	movhu	(d0,a0),d0
+	cmp	768,d0
+	beq	nd_found\@
+	add	1,d1
+	bra	nd_find\@
+nd_none\@:
+	clr	d1
+nd_found\@:
+	mov	d1,d0
+	.endm
+
+# frame -> total lookup at 0x60239b75 (a0=table, d2=orig result).
+_drv_tramp_nd_total:
+	add	-4,sp
+	mov	d2,(0,sp)
+	movbu	(26,sp),d0
+	cmp	3,d0
+	bcs	1f
+	ND_EIGHTH_SP 4
+	cmp	0,d0
+	beq	1f
+	movbu	(26,sp),d1
+	cmp	d0,d1
+	bcc	1f
+	movbu	(24,sp),d1
+	sub	d1,d0
+	add	d0,d0
+	movhu	(d0,a0),d2
+	bra	2f
+1:	mov	(0,sp),d2
+2:	add	4,sp
+	.byte	0xfc,0xa5,0x64,0x08,0x6b,0xa2	# displaced: mov (0xa26b0864),d1
+	jmp	nd_total_back
+
+# total -> frame lookup at 0x60239bf5 (a0=table, d1=2*result_idx, d2=orig result).
+_drv_tramp_nd_frame:
+	add	-8,sp
+	mov	d2,(0,sp)
+	lsr	1,d1
+	mov	d1,(4,sp)
+	movbu	(30,sp),d0
+	cmp	3,d0
+	bcs	1f
+	ND_EIGHTH_SP 8
+	cmp	0,d0
+	beq	1f
+	mov	(4,sp),d1
+	cmp	d0,d1
+	bcc	1f
+	add	d0,d0
+	movhu	(d0,a0),d2
+	bra	2f
+1:	mov	(0,sp),d2
+2:	add	8,sp
+	.byte	0xfc,0xa5,0x64,0x08,0x6b,0xa2	# displaced: mov (0xa26b0864),d1
+	jmp	nd_frame_back
+
+# UI_VT +8 read: d0=id, a0=obj, a1=where -> d0=0 ok. Virtualizes 1682: 4 -> 5 (ND32).
+_drv_nd_ui_read_thunk:
+	movm	[d2,d3,a2,a3],(sp)
+	add	-8,sp
+	mov	d0,d2
+	mov	a1,a2
+	mov	orig_ui_read,a3
+	calls	(a3)
+	mov	d0,d3
+	cmp	0,d3
+	bne	1f
+	mov	d2,d0
+	exthu	d0
+	cmp	1682,d0
+	bne	1f
+	mov	(a2),d1
+	add	-32,sp
+	call	_drv_nd_ui_read,[],0
+	add	32,sp
+	mov	d0,(a2)
+1:	mov	d3,d0
+	ret	[d2,d3,a2,a3],24
+
+# UI_VT +0 write: d0=id, d1=kind (0=value), a0=obj, a1=value. Virtualizes 1682: 5 -> 4 (ND16).
+_drv_nd_ui_write_thunk:
+	movm	[d2,d3,a2,a3],(sp)
+	add	-16,sp
+	mov	a0,(4,sp)
+	mov	d0,(8,sp)
+	mov	d1,(12,sp)
+	mov	a1,a2
+	cmp	0,d1
+	bne	1f
+	exthu	d0
+	cmp	1682,d0
+	bne	1f
+	mov	a2,d1
+	add	-32,sp
+	call	_drv_nd_ui_write,[],0
+	add	32,sp
+	mov	d0,a2
+1:	mov	(4,sp),a0
+	mov	(8,sp),d0
+	mov	(12,sp),d1
+	mov	a2,a1
+	mov	orig_ui_write,a3
+	calls	(a3)
+	ret	[d2,d3,a2,a3],32
+
+# UI_VT +4 write4: d0=id, a0=obj, a1=value. Always kind 0.
+_drv_nd_ui_write4_thunk:
+	movm	[d2,d3,a2,a3],(sp)
+	add	-12,sp
+	mov	a0,(4,sp)
+	mov	d0,(8,sp)
+	mov	a1,a2
+	exthu	d0
+	cmp	1682,d0
+	bne	1f
+	mov	a2,d1
+	add	-32,sp
+	call	_drv_nd_ui_write,[],0
+	add	32,sp
+	mov	d0,a2
+1:	mov	(4,sp),a0
+	mov	(8,sp),d0
+	mov	a2,a1
+	mov	orig_ui_write4,a3
+	calls	(a3)
+	ret	[d2,d3,a2,a3],28
+
+# ---------------------------------------------------------------------------------------------------------------
+# Live ND32 ISEQ job-11 batched merge (nddrv.c, E144 v1.2).
+
+# 0x6067e244: a frame into the composition: d0 0 light / 1 dark, d1 buffer id, a0 ISEQ ctx
+# -> drv_ndp_frame(type, id, ctx): 0 firmware adds it, 1 taken (return 0 via ndp_frame_ret)
+_drv_tramp_ndp_frame:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	mov	a0,(12,sp)
+	call	_drv_ndp_frame,[],0
+	cmp	0,d0
+	bne	ndp_frame_taken
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0x93,0x86,0x83,0x9a,0x00	# displaced: mov a0,a3; mov d1,d2; mov d0,d3; mov 0,a2
+	jmp	ndp_frame_back
+ndp_frame_taken:
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	clr	d0
+	jmp	ndp_frame_ret			# its ret [d2,d3,a2,a3],36
+
+# 0x6067e865: job-11 request: a0 = {callback, context, parameters}
+_drv_tramp_ndp_req:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	mov	a0,d0
+	call	_drv_ndp_req,[],0
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0x93,0x0c,0x00,0x42,0x04	# displaced: mov a0,a3; clr d3; clr d0; mov d0,(4,sp)
+	jmp	ndp_req_back
+
+	.ifdef	OMK_DEBUG
+	.global	_drv_tramp_ndp_ldone, _drv_tramp_ndp_ddone, _drv_tramp_ndp_alloc
+_drv_tramp_ndp_ldone:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	clr	d1
+	call	_drv_ndp_fwdone,[],0
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0xcf,0xe0,0xf8,0xfe,0xb0	# displaced: movm [d2,d3,a2],(sp); add -80,sp
+	jmp	ndp_ldone_back
+
+_drv_tramp_ndp_ddone:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	mov	1,d1
+	call	_drv_ndp_fwdone,[],0
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0xcf,0xe0,0xf8,0xfe,0xb0	# displaced: movm [d2,d3,a2],(sp); add -80,sp
+	jmp	ndp_ddone_back
+
+# 0x6040dc41 (mov a0,(28,sp) already ran at 0x6040dc3f): displaced mov 39682,d3
+_drv_tramp_ndp_alloc:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	mov	mdr,d1
+	call	_drv_ndp_alloc,[],0
+	add	32,sp
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0xfc,0xcf,0x02,0x9b,0x00,0x00	# displaced: mov 39682,d3
+	jmp	ndp_alloc_back
+	.endif
+
+# End callback of OMKit's own job-11 merge request: a0 ctx, d0 result
+_drv_tramp_ndp_done:
+	movm	[d2,d3,a2,a3],(sp)
+	add	-16,sp
+	call	_drv_ndp_done,[],0
+	add	16,sp
+	ret	[d2,d3,a2,a3],16
+
+_drv_fw_buf_addr:
+	add	-4,sp
+	call	f_buf_addr,[d2,d3,a2,a3],44
+	add	4,sp
+	rets
+
+_drv_fw_nd_merge:
+	mov	d0,a0
+	add	-4,sp
+	call	f_nd_merge,[a2],12
+	add	4,sp
+	exthu	d0
+	rets
+
+_drv_fw_buf_alloc:
+	mov	d1,a0
+	add	-4,sp
+	call	f_buf_alloc,[d2,d3,a2,a3],52
+	add	4,sp
+	exthu	d0
+	rets
+
+_drv_fw_buf_release:
+	add	-4,sp
+	call	f_buf_release,[],4
+	add	4,sp
+	exthu	d0
+	rets
+
+_drv_fw_buf_free:
+	add	-4,sp
+	call	f_buf_free,[d2,d3,a2,a3],48
+	add	4,sp
+	exthu	d0
+	rets
+
+_drv_fw_nd_limit:
+	mov	d0,a0
+	add	-4,sp
+	call	f_nd_limit,[d2,d3,a2,a3],44
+	add	4,sp
+	exthu	d0
+	rets

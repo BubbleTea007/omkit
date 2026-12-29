@@ -14,9 +14,25 @@ static const span_t jumps[] = {
     {0x60897e7b, 5},                        /* wake (sleepForSystem) */
     {0x603e4160, 5},                        /* ISP H1 colour builder */
     {0x60377ac3, 6},                        /* ISP H2 register writer */
+    {0x60238f72, 6},                        /* Live ND slowest frame */
+    {0x60239b03, 6},                        /* Live ND step selector */
+    {0x60239b75, 6},                        /* Live ND frame -> total clamp */
+    {0x60239bf5, 6},                        /* Live ND total -> frame clamp */
+    {0x6023afe5, 5},                        /* Live ND shot number read (prop 7761) */
+    {0x6067e244, 5},                        /* Live ND ISEQ merge frame */
+    {0x6067e865, 5},                        /* Live ND ISEQ merge request */
+    {0x6067e721, 5},                        /* Live ND ISEQ light done (debug) */
+    {0x6067e7c0, 5},                        /* Live ND ISEQ dark done (debug) */
+    {0x6040dc41, 6},                        /* Live ND pool alloc (debug) */
+};
+
+static const span_t data[] = {
+    {0x60511064, 16},                       /* Live ND 1682 range record */
+    {0x60bb761c, 12},                       /* UI_VT +0/+4/+8 (virtualize 1682) */
 };
 
 #define NJUMPS (sizeof(jumps) / sizeof(jumps[0]))
+#define NDATA (sizeof(data) / sizeof(data[0]))
 
 int drv_core_site(u32 i, u32 *addr, u32 *len, u32 *kind)
 {
@@ -24,6 +40,12 @@ int drv_core_site(u32 i, u32 *addr, u32 *len, u32 *kind)
         *addr = jumps[i].addr;
         *len = jumps[i].len;
         *kind = DRV_OP_JUMP;
+        return 0;
+    }
+    if (i - NJUMPS < NDATA) {
+        *addr = data[i - NJUMPS].addr;
+        *len = data[i - NJUMPS].len;
+        *kind = DRV_OP_REGION;
         return 0;
     }
     return 1;

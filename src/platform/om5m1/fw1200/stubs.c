@@ -65,21 +65,6 @@ int drv_look_slot(const char *slot) { (void)slot; return -1; }
 const char *drv_look_slots(void) { return ""; }
 void drv_look_stats(drv_look_info *st) { (void)st; }
 
-int drv_nd_supported(void) { return 0; }
-int drv_nd_install(u32 max, u32 choice) { (void)max; (void)choice; return -1; }
-u32 drv_nd_choice(void) { return 0; }
-u32 drv_nd_adopt(void) { return 0; }
-int drv_nd_service(void) { return 0; }
-int drv_nd_merge(u32 log) { (void)log; return -1; }
-void drv_nd_merge_service(void) {}
-#ifdef OMK_DEBUG
-void drv_nd_state(u32 *max, u32 *number, u32 *put) {
-    if (max) *max = 0;
-    if (number) *number = 0;
-    if (put) *put = 0;
-}
-#endif
-
 int drv_prof_base(void) { return 0; }
 int drv_prof_count(u32 *colors, u32 *monos) {
     if (colors) *colors = 0;

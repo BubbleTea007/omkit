@@ -39,7 +39,7 @@ DEBUG_OBJS := taskdump.o dring.o debug.o shoot.o uiscript.o handsfree.o memprobe
 DEBUG_DRV_OBJS := fxprobe.o
 CORE_OBJS := main.o clock.o mem.o cfg.o log.o store.o util.o module.o svc.o hook.o ext.o event.o api.o power.o prof.o look.o isp.o grain.o dsp.o lens.o nd.o fxphase.o $(if $(filter debug,$(BUILD)),$(DEBUG_OBJS))
 ifeq ($(PLATFORM),om5m1/fw1200)
-DRV_OBJS := drv.o sites.o ispdrv.o stubs.o thunks.o
+DRV_OBJS := drv.o sites.o ispdrv.o nddrv.o stubs.o thunks.o
 CORE_LD := src/platform/$(PLATFORM)/core.ld
 else
 DRV_OBJS := drv.o sites.o pictprof.o editor.o import.o ptp.o ispdrv.o graindrv.o nddrv.o fxlease.o fxraw.o $(if $(filter debug,$(BUILD)),$(DEBUG_DRV_OBJS)) dspdrv.o kernel.o thunks.o

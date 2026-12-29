@@ -43,3 +43,33 @@ fw_mode_tone   = 0x603e324f;
 fw_mode_k      = 0x603e226a;
 isp_w_back     = 0x60377ac9;   /* H2 register writer (0x60377ac3 + 6) */
 isp_b_back     = 0x603e4165;   /* H1 colour builder (0x603e4160 + 5) */
+
+/* Lightweight Live ND32 hooks and UI_VT methods (nddrv.c) */
+nd_slow_one    = 0x60238f80;   /* nd_slow case 1 (32 s) */
+nd_slow_back   = 0x60238f78;   /* nd_slow after cmp 2,d0 */
+nd_slow_store  = 0x60238f92;   /* movhu d0,(4,a1); retf [],0 */
+nd_three       = 0x60239b14;   /* nd_step case 3 */
+nd_four        = 0x60239b1e;   /* nd_step case 4 */
+nd_bad         = 0x60239b26;   /* nd_step default (log 2316) */
+nd_done        = 0x60239b41;   /* nd_step ret */
+nd_total_back  = 0x60239b7b;   /* after mov (0xa26b0864),d1 */
+nd_frame_back  = 0x60239bfb;   /* after mov (0xa26b0864),d1 */
+nd_number_read = 0x6005fa8d;   /* property getter (7761) */
+nd_number_back = 0x6023aff2;   /* after call nd_number_read */
+orig_ui_write  = 0x608efbf8;   /* UI_VT +0 */
+orig_ui_write4 = 0x608eff23;   /* UI_VT +4 */
+orig_ui_read   = 0x608ef1fa;   /* UI_VT +8 */
+
+/* Live ND32 ISEQ job-11 batched merge (nddrv.c) */
+ndp_frame_back = 0x6067e249;   /* 0x6067e244 + 5 */
+ndp_frame_ret  = 0x6067e36a;   /* ret [d2,d3,a2,a3],36 */
+ndp_req_back   = 0x6067e86a;   /* 0x6067e865 + 5 */
+ndp_ldone_back = 0x6067e726;   /* 0x6067e721 + 5 (debug) */
+ndp_ddone_back = 0x6067e7c5;   /* 0x6067e7c0 + 5 (debug) */
+ndp_alloc_back = 0x6040dc47;   /* 0x6040dc41 + 6 (debug; 0x6040dc3f crosses line) */
+f_buf_alloc    = 0x6040dc3f;   /* call [d2,d3,a2,a3],52 */
+f_buf_release  = 0x6040ddbc;   /* call [],4 */
+f_buf_addr     = 0x6040dfd3;   /* call [d2,d3,a2,a3],44 */
+f_buf_free     = 0x6040e2ae;   /* call [d2,d3,a2,a3],48 */
+f_nd_merge     = 0x60328849;   /* call [a2],12 */
+f_nd_limit     = 0x6059cb7b;   /* call [d2,d3,a2,a3],44 */
