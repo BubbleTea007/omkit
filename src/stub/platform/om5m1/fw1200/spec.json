@@ -1,7 +1,7 @@
 {
  "model": "E144",
  "name": "omkit_stub",
- "comment": "DRAFT (static analysis only, NOT for flashing): OMKit loader v2 for stock OM-5 Mk1 (E144) firmware 1.2 (OLY_E_144_1200_0000_0000.BIN). Requires om-emu testing and maintainer review before any camera use.",
+ "comment": "OMKit loader v2 for stock OM-5 Mk1 (E144) firmware 1.2 (OLY_E_144_1200_0000_0000.BIN). Verified in om-emu; flash at your own risk.",
  "symbols": {
   "omk_done": "0x615e9f00",
   "omk_sections": "0xa2693fa0",

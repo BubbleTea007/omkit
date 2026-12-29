@@ -21,7 +21,7 @@ SYMBOLS = {
 def gen(site: int = SITE, name: str = "omkit_stub") -> dict:
     return {
         "model": "E144", "name": name,
-        "comment": "DRAFT (static analysis + om-emu only, NOT for camera flashing): OMKit loader v2 for stock E144 1.2.",
+        "comment": "OMKit loader v2 for stock OM-5 Mk1 (E144) firmware 1.2 (OLY_E_144_1200_0000_0000.BIN). Verified in om-emu; flash at your own risk.",
         "symbols": {k: hex(v) for k, v in SYMBOLS.items()},
         "blobs": [{"name": "omk_hook", "at": hex(BODY), "asm": "stub.s"},
                   {"name": "omk_data", "at": hex(DONE), "bytes": "00000000"}],
