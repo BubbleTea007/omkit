@@ -12,6 +12,8 @@ static const span_t jumps[] = {
     {0x6089e0a2, 6},                        /* sleep (CameraCommon::startSleep +6) */
     {0x60321d67, 7},                        /* sleep gate (API 0xC0001) */
     {0x60897e7b, 5},                        /* wake (sleepForSystem) */
+    {0x603e4160, 5},                        /* ISP H1 colour builder */
+    {0x60377ac3, 6},                        /* ISP H2 register writer */
 };
 
 #define NJUMPS (sizeof(jumps) / sizeof(jumps[0]))

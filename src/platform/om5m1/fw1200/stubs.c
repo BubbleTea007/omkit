@@ -36,20 +36,6 @@ void drv_imp_stats(u32 *lines, u32 *selects, u32 *skipped, u32 *last_prof, u32 *
     if (bad) *bad = 0;
 }
 
-int drv_isp_camera_gamma(u32 still, u16 *out, u32 *id) { (void)still; (void)out; (void)id; return -3; }
-int drv_isp_camera_tone(u32 still, u16 *out, u32 *id) { (void)still; (void)out; (void)id; return -3; }
-void drv_isp_census(int on) { (void)on; }
-int drv_isp_grain_mask(u32 key, const u16 *w) { (void)key; (void)w; return -3; }
-int drv_isp_install(void) { return -1; }
-int drv_isp_mode_base(u32 still, u32 mode, u16 *tone, u16 *gains, u32 *code) {
-    (void)still; (void)mode; (void)tone; (void)gains; (void)code;
-    return -3;
-}
-void drv_isp_scope(u32 scope) { (void)scope; }
-void drv_isp_service(u32 now) { (void)now; }
-int drv_isp_set(const u8 *block, u32 size) { (void)block; (void)size; return -3; }
-u32 drv_isp_tone_seq(void) { return 0; }
-
 int drv_look_active(void) { return 0; }
 int drv_look_art(u32 index, const void *data, u32 size) { (void)index; (void)data; (void)size; return -1; }
 u32 drv_look_due_ms(void) { return 0; }

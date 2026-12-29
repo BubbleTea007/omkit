@@ -11,6 +11,7 @@
 	.global	_drv_dcache_wbinv_fw
 	.global	_drv_tramp_s1
 	.global	_drv_tramp_off, _drv_tramp_card, _drv_tramp_sleep, _drv_tramp_gate, _drv_tramp_wake
+	.global	_drv_fw_mode_tone, _drv_fw_mode_k, _drv_tramp_isp_w, _drv_tramp_isp_b
 
 	.section .text.start,"ax"
 _start:
@@ -311,4 +312,51 @@ _drv_tramp_wake:
 	POWER_HOOK 5, d2
 	.byte	0x00,0x42,0x14,0x8f,0x23	# displaced: clr d0; mov d0,(20,sp); mov 35,d3
 	jmp	wake_back
+
+# ISP colour table override (ispdrv.c, E144 v1.2).
+_drv_fw_mode_tone:
+	mov	d0,a0
+	mov	d1,a1
+	mov	d1,d0
+	add	-4,sp
+	call	fw_mode_tone,[d2,d3,a2,a3],24
+	add	4,sp
+	mov	a0,d0
+	rets
+
+_drv_fw_mode_k:
+	mov	d0,a0
+	mov	d1,a1
+	mov	(12,sp),d0
+	add	-4,sp
+	call	fw_mode_k,[d2,d3,a2,a3],24
+	add	4,sp
+	rets
+
+# H2, register writer entry 0x60377ac3: a0 register base, a1 = S, a3 = ctx, d3 mask.
+_drv_tramp_isp_w:
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-20,sp
+	mov	a3,(12,sp)
+	mov	d3,(16,sp)
+	mov	a0,d0
+	mov	a1,d1
+	call	_drv_isp_writer,[],0
+	add	20,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	a1,d1
+	mov	a0,d3
+	mov	d3,(sp)
+	jmp	isp_w_back
+
+# H1, colour builder at 0x603e4160 (mov a0,d3 already ran at 0x603e415e): a0 = d3 = ctx.
+_drv_tramp_isp_b:
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	a0,d0
+	call	_drv_isp_builder,[],0
+	add	12,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0xf1,0xef,0x53,0xf0,0x07	# displaced: mov d3,a3; inc4 a3; mov (a3),a1
+	jmp	isp_b_back
 

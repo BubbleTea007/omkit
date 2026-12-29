@@ -37,3 +37,9 @@ card_back      = 0x601b1bad;   /* card-off unmount entry (0x601b1ba7 + 6) */
 sleep_back     = 0x6089e0a8;   /* CameraCommon::startSleep +6 (0x6089e0a2 + 6) */
 gate_back      = 0x60321d6e;   /* sleep gate API 0xC0001 (0x60321d67 + 7) */
 wake_back      = 0x60897e80;   /* wake in sleepForSystem (0x60897e7b + 5) */
+
+/* ISP colour table hooks and helpers (ispdrv.c) */
+fw_mode_tone   = 0x603e324f;
+fw_mode_k      = 0x603e226a;
+isp_w_back     = 0x60377ac9;   /* H2 register writer (0x60377ac3 + 6) */
+isp_b_back     = 0x603e4165;   /* H1 colour builder (0x603e4160 + 5) */
