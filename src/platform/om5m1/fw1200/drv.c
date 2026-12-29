@@ -8,6 +8,8 @@
 #include "omk_log.h"
 #include "regions.h"
 
+#define CRASH_BASE 0x62a87000u
+#define CRASH_STEP 0x40u
 #define BOOT_COUNT 0xa20c69dc
 #define BOOT_EVENTS 0xa20c69e0
 #define BOOT_EVENT_SIZE 24
@@ -681,5 +683,45 @@ u32 drv_ev_other_cpu(u32 event)
 u32 drv_restart_cause(void)
 {
     return *(const volatile u32 *)0x8ff000b0u;
+}
+
+/* NMI crash record per CPU (identical layout to om5m2 fw1100):
+ * CPU 0 vector 0x60030020 -> 0x62a87004/08/0c; CPU 1 0x6005003f -> 0x62a87044; CPU 2 0x600e003f -> 0x62a87084;
+ * NMI task writer 0x600561dc -> 0x62a87000; reg saver 0x600552e0 -> +0x10 cause, +0x20..+0x3c d0..d3,a0..a3. */
+int drv_crash_read(int cpu, omk_crash *out)
+{
+    const volatile u32 *src = (const volatile u32 *)(CRASH_BASE + (u32)cpu * CRASH_STEP);
+    int i;
+
+    out->task = src[0];
+    out->sp = src[1];
+    out->psw = src[2];
+    out->pc = src[3];
+    out->cause = src[4];
+    for (i = 0; i < 8; i++)
+        out->regs[i] = src[8 + i];
+    return out->task > 0 && out->task < 0x1000;
+}
+
+/* Subprocessor clock (identical layout to om5m2 fw1100):
+ * block id ((0x98e00000) >> 2) & 63 == 42, seconds at 0x98e00098, 1/1024 s in bits 5..14 of 0x98e0009c. */
+int drv_rtc(u32 *sec, u32 *frac1024)
+{
+    volatile const u32 *r = (volatile const u32 *)0x98e00000u;
+    u32 s1, f, s2, k;
+
+    if (((r[0] >> 2) & 63) != 42)
+        return -1;
+    for (k = 0; k < 3; k++) {
+        s1 = r[0x98 / 4];
+        f = r[0x9c / 4];
+        s2 = r[0x98 / 4];
+        if (s1 == s2) {
+            *sec = s1;
+            *frac1024 = (f >> 5) & 0x3ff;
+            return 0;
+        }
+    }
+    return -1;
 }
 #endif

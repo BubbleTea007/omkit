@@ -50,8 +50,6 @@ int drv_task_current(u32 cpu) { (void)cpu; return -1; }
 #ifdef OMK_DEBUG
 /* Clean stubs for unported debug-only platform hooks on E144 v1.2. */
 u32 drv_power_probe(u32 *w, u32 max) { (void)w; (void)max; return 0; }
-int drv_rtc(u32 *sec, u32 *frac1024) { (void)sec; (void)frac1024; return -1; }
-int drv_crash_read(int cpu, omk_crash *out) { (void)cpu; (void)out; return 0; }
 int drv_task_read(u32 cpu, u32 slot, drv_task *t) { (void)cpu; (void)slot; (void)t; return -1; }
 int drv_obj_read(u32 kind, u32 id, drv_obj *o) { (void)kind; (void)id; (void)o; return -1; }
 int drv_mutex_read(u32 cpu, u32 i, drv_obj *o) { (void)cpu; (void)i; (void)o; return -1; }
