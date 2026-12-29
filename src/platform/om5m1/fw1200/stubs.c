@@ -1,9 +1,6 @@
 /* Minimal stubs for unported imaging/UI/DSP/ND/grain/fx/profile/look functions on E144 v1.2. */
 #include "omk_drv.h"
 
-int drv_alloc_large(int on) { (void)on; return -1; }
-u32 drv_alloc_mode(void) { return 0; }
-
 void drv_draw_drop(struct omk_mod *m) { (void)m; }
 void drv_draw_service(u32 now) { (void)now; }
 
@@ -16,15 +13,6 @@ void drv_fxr_service(u32 now, int busy) { (void)now; (void)busy; }
 int drv_fxr_setup(const drv_fxr_cfg *c, void *mem, u32 bytes) { (void)c; (void)mem; (void)bytes; return -2; }
 u32 drv_fxr_size(void) { return 0; }
 
-int drv_grain_install(const drv_grain_cfg *cfg) { (void)cfg; return -1; }
-void drv_grain_look_gain(u32 gain) { (void)gain; }
-void drv_grain_route(u32 route, u32 chroma, u32 tag) { (void)route; (void)chroma; (void)tag; }
-void drv_grain_service(u32 now) { (void)now; }
-int drv_grain_slot_begin(u32 *gen) { (void)gen; return -1; }
-void drv_grain_slot_ready(u32 gen, const u8 *src, u32 side, u32 mean, const char *name) {
-    (void)gen; (void)src; (void)side; (void)mean; (void)name;
-}
-
 void drv_imp_stats(u32 *lines, u32 *selects, u32 *skipped, u32 *last_prof, u32 *bad) {
     if (lines) *lines = 0;
     if (selects) *selects = 0;
@@ -34,16 +22,9 @@ void drv_imp_stats(u32 *lines, u32 *selects, u32 *skipped, u32 *last_prof, u32 *
 }
 
 u32 drv_look_due_ms(void) { return 0; }
-u32 drv_look_edit_take(u32 *ev, u32 max, u32 *lost) {
-    (void)ev; (void)max;
-    if (lost) *lost = 0;
-    return 0;
-}
 int drv_look_edits(const struct omk_look_edits *e) { (void)e; return -1; }
 int drv_look_favs(const struct omk_look_favs *f) { (void)f; return -1; }
 int drv_look_flags(const u8 *flags, u32 count) { (void)flags; (void)count; return -1; }
-int drv_look_grain(u32 entry, s32 tile, u32 level) { (void)entry; (void)tile; (void)level; return -1; }
-int drv_look_grain_tiles(const char *const *names, u32 count) { (void)names; (void)count; return -1; }
 int drv_look_lens(u32 entry, u32 type, u32 variant) { (void)entry; (void)type; (void)variant; return -1; }
 int drv_look_lens_types(const char *const *names, u32 count) { (void)names; (void)count; return -1; }
 int drv_look_optics(u32 entry, const u8 *strength) { (void)entry; (void)strength; return -1; }
@@ -121,11 +102,6 @@ int drv_dial(int rear, int detents) { (void)rear; (void)detents; return -1; }
 void drv_prof_choose(u32 prof) { (void)prof; }
 int drv_prof_lv_read(drv_lv_view *v) { (void)v; return -1; }
 
-int drv_grain_route_state(u32 *freed, u32 *live) {
-    if (freed) *freed = 0;
-    if (live) *live = 0;
-    return 0;
-}
 u32 drv_fx_size(void) { return 0; }
 int drv_fx_setup(u32 before, u32 max, u32 idle_ms, void *mem, u32 bytes) {
     (void)before; (void)max; (void)idle_ms; (void)mem; (void)bytes;
@@ -134,7 +110,6 @@ int drv_fx_setup(u32 before, u32 max, u32 idle_ms, void *mem, u32 bytes) {
 int drv_fx_lease(u32 bytes) { (void)bytes; return -2; }
 void drv_fx_service(u32 now) { (void)now; }
 
-int drv_probe_window(u32 i, u8 **lo, u8 **hi) { (void)i; (void)lo; (void)hi; return 0; }
 volatile u32 *drv_probe_crumb(void) { return 0; }
 
 int drv_dsp_install(void) { return -2; }

@@ -35,11 +35,18 @@
 #define EDP_ARTS    10                      /* film look: arena u32[] of CANI pointers (0 - none) */
 #define EDP_DROPPED 11                      /* points dropped when a path filled up */
 #define EDP_SURF    12                      /* renderer: surface size w | (h << 16) */
+#define EDP_GNAMES  13                      /* grain: tile names, LOOK_NAME bytes each (arena) */
+#define EDP_GVALUE  14                      /* grain: tile | (count << 8) | (level << 16) */
 #define EDP_WORDS   16                      /* one 64-byte cache line */
 #define SEQ_TRIES   100000
 
-#define EDP_OFF     0
-#define EDP_LOOK    4
+#define EDP_OFF        0
+#define EDP_LOOK       4
+#define EDP_LOOK_GRAIN 8
+
+#define LABELS_STOCK   0
+#define LABELS_LOOK    1
+#define LABELS_GRAIN   2
 #define LOOK_NAME   32
 #define MAX_PTS     320
 #define MAX_SEG     352
@@ -63,6 +70,7 @@ static volatile u32 *edp(void)
 extern void drv_tramp_c3d(void);
 u32 drv_gui_state(void);                    /* pictprof.c */
 int drv_look_labels(void);                  /* pictprof.c: 1 when Prev/Next icons are installed */
+int drv_look_grain_labels(void);            /* pictprof.c: 1 when Type/Strength icons are installed */
 
 /* Panel 129 (Color Creator 0x0202) widget state words in Section 7 data (writable CPU 0 cached memory,
  * outside DbgSup 0x60000200..0x60cbe800). Access cached on CPU 0 to match the firmware's own view. */
@@ -73,6 +81,8 @@ int drv_look_labels(void);                  /* pictprof.c: 1 when Prev/Next icon
 #define PIC_VIVID       4222u
 #define PIC_PREV        4234u
 #define PIC_NEXT        4235u
+#define PIC_TYPE        4240u
+#define PIC_STRENGTH    4241u
 #define PIC_BLANK       4226u               /* native t=1 blank stub */
 
 #define SAMPLE_BASE     0x61020c40u
@@ -93,17 +103,26 @@ static void word_swap(u32 addr, u32 stock, u32 repl, int on)
     u32 v = *w;
     u32 want = on ? repl : stock;
 
-    if (v != want && (v == stock || v == repl))
-        *w = want;
+    if (v != want) {
+        if (v == stock || v == repl || v == PIC_PREV || v == PIC_NEXT || v == PIC_TYPE || v == PIC_STRENGTH)
+            *w = want;
+    }
 }
 
-static void labels(int look_on)
+static void labels(int state)
 {
-    u32 i;
-    int swap_text = look_on && drv_look_labels();
+    u32 i, rear = PIC_COLOR, front = PIC_VIVID;
+    int look_on = state != LABELS_STOCK;
 
-    word_swap(LABEL_REAR_DIAL, PIC_COLOR, PIC_PREV, swap_text);
-    word_swap(LABEL_FRONT_DIAL, PIC_VIVID, PIC_NEXT, swap_text);
+    if (state == LABELS_LOOK && drv_look_labels()) {
+        rear = PIC_PREV;
+        front = PIC_NEXT;
+    } else if (state == LABELS_GRAIN && drv_look_grain_labels()) {
+        rear = PIC_STRENGTH;                /* rear (sub) dial steps strength Off..High */
+        front = PIC_TYPE;                   /* front (main) dial steps grain tile */
+    }
+    word_swap(LABEL_REAR_DIAL, PIC_COLOR, rear, look_on);
+    word_swap(LABEL_FRONT_DIAL, PIC_VIVID, front, look_on);
     for (i = 0; i < SAMPLE_COUNT; i++)
         word_swap(SAMPLE_BASE + 16 * i, sample_stock[i], PIC_BLANK, look_on);
     for (i = 0; i < VIVID_SIGN_COUNT; i++)
@@ -201,7 +220,32 @@ void drv_edp_look_enter(u32 index, u32 count)
     e[EDP_MODE] = EDP_LOOK;
     e[EDP_SEQ]++;
     drv_unlock(st);
-    labels(1);
+    labels(LABELS_LOOK);
+}
+
+void drv_edp_grain_names(u32 names)
+{
+    volatile u32 *e = edp();
+    u32 st = drv_lock();
+
+    e[EDP_SEQ]++;
+    e[EDP_GNAMES] = names;
+    e[EDP_SEQ]++;
+    drv_unlock(st);
+}
+
+void drv_edp_grain_enter(u32 tile, u32 count, u32 level)
+{
+    volatile u32 *e = edp();
+    u32 st = drv_lock();
+
+    e[EDP_ITEMS]++;
+    e[EDP_SEQ]++;
+    e[EDP_GVALUE] = (tile & 0xffu) | ((count & 0xffu) << 8) | ((level & 0xffu) << 16);
+    e[EDP_MODE] = EDP_LOOK_GRAIN;
+    e[EDP_SEQ]++;
+    drv_unlock(st);
+    labels(LABELS_GRAIN);
 }
 
 /* GUI task: leaving 0x0202 via OK (RA_CC_EXIT_WRITE) */
@@ -216,7 +260,7 @@ void drv_edp_look_leave(void)
         e[EDP_SEQ]++;
     }
     drv_unlock(st);
-    labels(0);
+    labels(LABELS_STOCK);
 }
 
 #define DROP_TOLD_MS 5000u
@@ -255,7 +299,7 @@ void drv_edp_service(void)
         out_ticks = 0;
     }
     if (mode == EDP_OFF)
-        labels(0);
+        labels(LABELS_STOCK);
 }
 
 void drv_edp_stats(u32 *items, u32 *renders, u32 *cpu, u32 *drawn, u32 *failed)
@@ -607,16 +651,109 @@ static void draw_look(pen *p, u32 names, u32 index, u32 count, u32 arts)
     counter(p, num, cap_text(num, index + 1, count), p->cx, y);
 }
 
+/* Grain cassette (EDP_LOOK_GRAIN): same position as presets' cassette, split 2/3 : 1/3 with tile name on top and
+ * 4 square pictograms Off / Low / Med / High below; "n / N" counter underneath. All .rodata tables read uncached. */
+#define GR_X0 20
+#define GR_Y0 84
+#define GR_X1 236
+#define GR_Y1 180
+#define GR_SPLIT 148
+#define GR_SQ 22
+#define GR_SQ_Y 153
+#define GR_DOTS 24
+static const u8 gr_sq_x[4] = {36, 90, 143, 197};
+static const u8 gr_dots[GR_DOTS][2] = {
+    {8, 10}, {19, 2}, {17, 18}, {1, 2}, {5, 18}, {17, 9}, {12, 2}, {12, 14}, {6, 4}, {3, 9}, {4, 13}, {11, 6},
+    {17, 14}, {2, 16}, {7, 1}, {14, 17}, {14, 5}, {18, 5}, {15, 1}, {8, 18}, {12, 11}, {8, 13}, {8, 7}, {1, 5}};
+static const u8 gr_ndots[4] = {0, 6, 13, 24};
+static const u8 none_name[] = "NONE";
+
+static void box(pen *p, s32 x0, s32 y0, s32 x1, s32 y1)
+{
+    s32 dx = p->cx - ART_SURFACE / 2, dy = p->cy - ART_SURFACE / 2 + ART_LIFT;
+
+    put(p, dx + x0 * Q, dy + (256 - y0) * Q);
+    put(p, dx + x1 * Q, dy + (256 - y0) * Q);
+    put(p, dx + x1 * Q, dy + (256 - y1) * Q);
+    put(p, dx + x0 * Q, dy + (256 - y1) * Q);
+    end_sub(p);
+}
+
+static void text_at(pen *p, const volatile u8 *t, u32 n, s32 x, s32 y, s32 s, u32 rgba)
+{
+    s32 dx = p->cx - ART_SURFACE / 2, dy = p->cy - ART_SURFACE / 2 + ART_LIFT;
+
+    text(p, t, n, dx + x * Q + ((s32)(6 * n) - 1) * s * Q / 2, dy + (256 - y) * Q, s, rgba);
+}
+
+static void draw_look_grain(pen *p, u32 names, u32 tile, u32 count, u32 level)
+{
+    const volatile u8 *sx = (const volatile u8 *)((u32)gr_sq_x + UNCACHED);
+    const volatile u8 *dots = (const volatile u8 *)((u32)gr_dots + UNCACHED);
+    const volatile u8 *nd = (const volatile u8 *)((u32)gr_ndots + UNCACHED);
+    const volatile u8 *t;
+    u8 name[LOOK_NAME], num[24];
+    u32 k, i, n, c;
+    s32 s, x, y;
+
+    box(p, GR_X0, GR_Y0, GR_X1, GR_Y1);
+    fill(p, 0x101418ffu);
+    box(p, GR_X0 + 1, GR_Y0 + 1, GR_X1 - 1, GR_SPLIT);
+    fill(p, 0x3a3f46ffu);
+    box(p, GR_X0 + 1, GR_Y0 + 1, GR_X1 - 1, GR_Y0 + 3);
+    fill(p, 0x808287ffu);
+    box(p, GR_X0 + 1, GR_SPLIT + 1, GR_X1 - 1, GR_Y1 - 1);
+    fill(p, 0x24272bffu);
+
+    if (level < 4)
+        box(p, sx[level] - 3, GR_SQ_Y - 3, sx[level] + GR_SQ + 3, GR_SQ_Y + GR_SQ + 3);
+    fill(p, 0xf0e020ffu);
+    for (k = 0; k < 4; k++)
+        box(p, sx[k] - 1, GR_SQ_Y - 1, sx[k] + GR_SQ + 1, GR_SQ_Y + GR_SQ + 1);
+    fill(p, 0x6a6e74ffu);
+    if (level < 4) {
+        box(p, sx[level] - 1, GR_SQ_Y - 1, sx[level] + GR_SQ + 1, GR_SQ_Y + GR_SQ + 1);
+        fill(p, 0x101418ffu);
+    }
+    for (k = 0; k < 4; k++)
+        box(p, sx[k], GR_SQ_Y, sx[k] + GR_SQ, GR_SQ_Y + GR_SQ);
+    fill(p, 0xd8d6d0ffu);
+
+    for (i = 0; i < 7; i++)
+        box(p, sx[0] + 4 + 2 * (s32)i, GR_SQ_Y + 16 - 2 * (s32)i, sx[0] + 6 + 2 * (s32)i, GR_SQ_Y + 18 - 2 * (s32)i);
+    for (k = 1; k < 4; k++)
+        for (i = 0; i < nd[k]; i++)
+            box(p, sx[k] + dots[2 * i], GR_SQ_Y + dots[2 * i + 1], sx[k] + dots[2 * i] + 2, GR_SQ_Y + dots[2 * i + 1] + 2);
+    fill(p, 0x2a2a2affu);
+
+    if (names && tile < count) {
+        t = (const volatile u8 *)(names + LOOK_NAME * tile);
+        for (n = 0; n < LOOK_NAME - 1 && t[n]; n++) {
+            c = t[n];
+            name[n] = (u8)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+        }
+    } else {
+        for (n = 0; n < sizeof(none_name) - 1; n++)
+            name[n] = ((const volatile u8 *)((u32)none_name + UNCACHED))[n];
+    }
+    s = 12 * (s32)n - 2 <= GR_X1 - GR_X0 - 26 ? 2 : 1;
+    x = 128 - ((s32)(6 * n) - 1) * s / 2;
+    y = GR_Y0 + 1 + (GR_SPLIT - GR_Y0 - 1 - 7 * s) / 2;
+    text_at(p, name, n, x, y, s, 0xf0f0f0ffu);
+    if (count && tile < count)
+        counter(p, num, cap_text(num, tile + 1, count), p->cx, p->cy + LOOK_LINE_ART);
+}
+
 /* From _drv_tramp_c3d on CPU 1. Returns 1 when our cassette frame was drawn and swapped, 0 to run stock Color Creator. */
 int drv_edp_draw(void)
 {
     volatile u32 *e = edp();
-    u32 s, mode = EDP_OFF, names = 0, index = 0, arts = 0, work = 0, w, h, paint, k;
+    u32 s, mode = EDP_OFF, names = 0, index = 0, arts = 0, gnames = 0, gvalue = 0, work = 0, w, h, paint, k;
     u32 zero[4];
     pen p;
 
     mode = e[EDP_MODE];
-    if (mode != EDP_LOOK)
+    if (mode != EDP_LOOK && mode != EDP_LOOK_GRAIN)
         return 0;
     for (k = 0; k < SEQ_TRIES; k++) {
         s = e[EDP_SEQ];
@@ -626,13 +763,16 @@ int drv_edp_draw(void)
         names = e[EDP_NAMES];
         index = e[EDP_INDEX];
         arts = e[EDP_ARTS];
+        gnames = e[EDP_GNAMES];
+        gvalue = e[EDP_GVALUE];
         work = e[EDP_WORK];
         if (e[EDP_SEQ] == s)
             break;
     }
     w = *(volatile u32 *)SURFACE_W;
     h = *(volatile u32 *)SURFACE_H;
-    if (k == SEQ_TRIES || mode != EDP_LOOK || !work || w < 256 || h < 256 || w > 1024 || h > 1024) {
+    if (k == SEQ_TRIES || (mode != EDP_LOOK && mode != EDP_LOOK_GRAIN) || !work ||
+        w < 256 || h < 256 || w > 1024 || h > 1024) {
         e[EDP_FAILED]++;
         return 0;
     }
@@ -668,7 +808,10 @@ int drv_edp_draw(void)
     drv_vg_seti(VG_STROKE_CAP_STYLE, VG_CAP_BUTT);
     drv_vg_seti(VG_STROKE_JOIN_STYLE, VG_JOIN_ROUND);
     drv_vg_set_paint(paint, VG_FILL_PATH | VG_STROKE_PATH);
-    draw_look(&p, names, index & 0xffffu, index >> 16, arts);
+    if (mode == EDP_LOOK_GRAIN)
+        draw_look_grain(&p, gnames, gvalue & 0xffu, (gvalue >> 8) & 0xffu, (gvalue >> 16) & 0xffu);
+    else
+        draw_look(&p, names, index & 0xffffu, index >> 16, arts);
     drv_vg_destroy_paint(paint);
     drv_vg_destroy_path(p.path);
     drv_c3d_swap();

@@ -39,7 +39,7 @@ DEBUG_OBJS := taskdump.o dring.o debug.o shoot.o uiscript.o handsfree.o memprobe
 DEBUG_DRV_OBJS := fxprobe.o
 CORE_OBJS := main.o clock.o mem.o cfg.o log.o store.o util.o module.o svc.o hook.o ext.o event.o api.o power.o prof.o look.o isp.o grain.o dsp.o lens.o nd.o fxphase.o $(if $(filter debug,$(BUILD)),$(DEBUG_OBJS))
 ifeq ($(PLATFORM),om5m1/fw1200)
-DRV_OBJS := drv.o sites.o pictprof.o editor.o ispdrv.o nddrv.o stubs.o thunks.o
+DRV_OBJS := drv.o sites.o pictprof.o editor.o ispdrv.o graindrv.o nddrv.o stubs.o thunks.o
 CORE_LD := src/platform/$(PLATFORM)/core.ld
 else
 DRV_OBJS := drv.o sites.o pictprof.o editor.o import.o ptp.o ispdrv.o graindrv.o nddrv.o fxlease.o fxraw.o $(if $(filter debug,$(BUILD)),$(DEBUG_DRV_OBJS)) dspdrv.o kernel.o thunks.o
@@ -88,7 +88,7 @@ $(OUT)/%.o: src/core/%.c src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 
-$(OUT)/drv.o: src/platform/$(PLATFORM)/drv.c src/core/include/*.h src/sdk/include/*.h
+$(OUT)/drv.o: src/platform/$(PLATFORM)/drv.c src/platform/$(PLATFORM)/regions.h src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 
@@ -204,8 +204,8 @@ card: $(OUT)/CORE.BIN
 	rm -rf $(CARD)/../build
 	$(PYTHON) tools/buildcheck.py $(BUILDCHECK_FLAGS) --kind $(BUILD) --map $(OUT)/core.map $(CARD)/CORE.BIN $(CARD)/MODULES/*.OMM
 	$(PYTHON) tools/presetset.py copy $(CARD)/FILMLOOK
-ifneq ($(PLATFORM),om5m1/fw1200)
 	$(PYTHON) tools/grainset.py copy $(CARD)/GRAIN
+ifneq ($(PLATFORM),om5m1/fw1200)
 	$(PYTHON) tools/dspset.py copy dsp $(CARD)/DSP
 	$(PYTHON) tools/dspset.py copy lens $(CARD)/LENS
 endif

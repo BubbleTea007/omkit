@@ -6,6 +6,7 @@
 #include "omk_hook.h"
 #include "omk_power.h"
 #include "omk_log.h"
+#include "regions.h"
 
 #define BOOT_COUNT 0xa20c69dc
 #define BOOT_EVENTS 0xa20c69e0
@@ -59,6 +60,7 @@ static const struct {
     {0x60051143, {0x5b, 0x38, 0x93, 0x96, 0x86, 0x42, 0x1c, 0x00}},   /* OlyEvWt */
     {0x60051078, {0x86, 0x83, 0x9a, 0x00, 0xcd, 0xba, 0x28, 0xc0}},   /* OlyEvSt */
     {0x6005123a, {0x86, 0x83, 0x9a, 0x00, 0xcd, 0xf8, 0x26, 0xc0}},   /* OlyEvCl */
+    {0x602d9f26, {0xf8, 0xfe, 0xfc, 0x80, 0x6f, 0xdd, 0x64, 0x71}},   /* f_mode_changed (setting 111 rebuild) */
 };
 
 extern u32 __image_end[];
@@ -157,8 +159,26 @@ int drv_mem_region(u32 i, drv_mem_area *a)
         a->name = "arena";
         return 1;
     }
+    if (i == 1 && W1_ON) {
+        a->base = (void *)W1_LO;
+        a->size = W1_HI - W1_LO;
+        a->attr = DRV_MEM_SPARE | DRV_MEM_ENGINE;
+        a->name = "W1";
+        return 1;
+    }
     return 0;
 }
+
+#ifdef OMK_DEBUG
+int drv_probe_window(u32 i, u8 **lo, u8 **hi)
+{
+    if (i)
+        return 0;
+    *lo = (u8 *)W1_LO;
+    *hi = (u8 *)W1_HI;
+    return 1;
+}
+#endif
 
 void drv_mem_use(u32 i, int on)
 {

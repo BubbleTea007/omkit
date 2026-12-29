@@ -26,6 +26,14 @@ static const span_t jumps[] = {
     {0x6040dc41, 6},                        /* Live ND pool alloc (debug) */
     {0x602c91e3, 7},                        /* shooting parameter reader S (EXIF UserComment) */
     {0x60ccf624, 5},                        /* C3D_MAIN Color Creator renderer (editor.c, CPU 1) */
+    {0x60421e81, 6},                        /* allocator setup large-layout hook (pictprof.c) */
+    {0x60efaa82, 5},                        /* SS_REC/ID_ST_SETVAL (0x0202) key handler (pictprof.c) */
+    {0x60385a47, 6},                        /* grain W: planner selector */
+    {0x60385ae6, 6},                        /* grain H3: job cleanup gate */
+    {0x603a0824, 5},                        /* grain H2: tile node builder fill */
+    {0x603e7f45, 7},                        /* grain S: blend-case selector */
+    {0x6036b230, 6},                        /* grain A: blend register override (shifted +2B) */
+    {0x6036b175, 5},                        /* grain D: detail block gate */
 };
 
 static const span_t data[] = {

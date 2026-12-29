@@ -20,6 +20,10 @@
 	.global	_drv_tramp_ndp_frame, _drv_tramp_ndp_req, _drv_tramp_ndp_done
 	.global	_drv_fw_buf_alloc, _drv_fw_buf_release, _drv_fw_buf_addr, _drv_fw_buf_free
 	.global	_drv_fw_nd_merge, _drv_fw_nd_limit
+	.global	_drv_fw_mode_changed, _drv_tramp_alloc, _drv_tramp_cc_key
+	.global	_drv_gui_blk_read, _drv_gui_blk_write
+	.global	_drv_tramp_grain_sel, _drv_tramp_grain_set, _drv_tramp_grain_h2, _drv_tramp_grain_h3
+	.global	_drv_tramp_grain_wl, _drv_tramp_grain_det, _drv_fw_tex_build, _drv_fw_tex_release
 
 	.section .text.start,"ax"
 _start:
@@ -930,5 +934,212 @@ _drv_vg_clear:
 _drv_c3d_swap:
 	add	-4,sp
 	call	c3d_swap,[],4
+	add	4,sp
+	rets
+
+# ---------------------------------------------------------------------------------------------------------------
+# Allocator large-layout hook & setting 111 rebuild (pictprof.c, E144 v1.2).
+# Stock callback of setting 111 (calls convention, no arguments, keeps d2, d3, a2, a3).
+_drv_fw_mode_changed:
+	add	-4,sp
+	mov	f_mode_changed,a0
+	calls	(a0)
+	add	4,sp
+	rets
+
+# 0x60421e81 (single icache line 0x60421e80..0x60421e8f): d3 holds raw setting 111 (untouched since 0x60421d6a).
+# drv_alloc_filter(&d3) may replace it with 12 (ALLOC_RAW_LARGE) when large layout is requested.
+_drv_tramp_alloc:
+	add	-8,sp
+	mov	d3,(0,sp)
+	mov	a0,(4,sp)
+	mov	sp,a0
+	mov	a0,d0
+	mov	(4,a0),a0
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d1
+	add	-4,sp
+	mov	d1,(sp)
+	add	-32,sp
+	call	_drv_alloc_filter,[],0
+	add	32,sp
+	mov	(sp),d1
+	add	4,sp
+	mov	d1,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(0,sp),d3
+	add	8,sp
+	.byte	0x17,0xf1,0xef,0x8d,0x84,0x14	# displaced: extbu d3; mov d3,a3; mov d3,d1; mov d1,d0; extbu d0
+	jmp	alloc_back
+
+# SS_REC/ID_ST_SETVAL (0x0202) key handler @ 0x60efaa82 (calls (reg): d0=msg, a1=arg -> d0 next state, 0=stay).
+_drv_tramp_cc_key:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	mov	a1,d1
+	call	_drv_cc_key,[],0
+	add	32,sp
+	cmp	0,d0
+	bne	1f
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0xcf,0xf0,0xf8,0xfe,0xe4	# displaced: movm [d2,d3,a2,a3],(sp); add -28,sp
+	jmp	cc_key_back
+1:
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	clr	d0
+	rets
+
+_drv_gui_blk_read:
+	mov	(12,sp),a0
+	add	-4,sp
+	call	f_gui_blk_read,[],4
+	add	4,sp
+	rets
+
+_drv_gui_blk_write:
+	mov	(12,sp),a0
+	mov	(16,sp),a1
+	add	-4,sp
+	call	f_gui_blk_write,[d2,a2],16
+	add	4,sp
+	rets
+
+# ---------------------------------------------------------------------------------------------------------------
+# Film grain hooks & firmware texture helpers (graindrv.c, E144 v1.2).
+
+# S: blend-case selector @ 0x603e7f45 (a0 = ctx; caller frame [d2,a2],12).
+_drv_tramp_grain_sel:
+	add	-8,sp
+	mov	a0,(4,sp)
+	call	grain_sel_stock,[d2,a2],12
+	mov	d0,d1
+	mov	(4,sp),d0
+	add	-12,sp
+	call	_drv_grain_sel,[],0
+	add	12,sp
+	add	8,sp
+	ret	[d2,a2],12
+grain_sel_stock:
+	mov	a0,a2				# displaced: mov a0,a2; inc4 a2; mov (a2),a1; movbu (16,a1),d0
+	inc4	a2
+	mov	(a2),a1
+	movbu	(16,a1),d0
+	jmp	grain_sel_back
+
+# A: blend setup @ 0x6036b230 (shifted +2B for single icache line 0x6036b230..3f; mov (a2),a0 already ran).
+_drv_tramp_grain_set:
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	(a2),d0
+	mov	d2,d1
+	call	_drv_grain_set,[],0
+	add	12,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	.byte	0xf8,0x20,0x18,0xf8,0x64,0x08	# displaced: mov (24,a0),a0; movhu (8,a0),d1
+	jmp	grain_set_back
+
+# H2: tile node builder @ 0x603a0824 (builder sp holds record at +44, tile descriptor at +72).
+_drv_tramp_grain_h2:
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	sp,a0
+	add	48,a0				# builder sp above the 48 bytes movm saved
+	mov	a0,d0
+	add	-12,sp
+	call	_drv_grain_tex_fill,[],0
+	add	12,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	sp,a0
+	add	164,a0
+	jmp	grain_h2_back
+
+# H3: cleanup gate @ 0x60385ae6 (a0 = h).
+_drv_tramp_grain_h3:
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	a0,d0
+	call	_drv_grain_tex_clean,[],0
+	add	12,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(11308,a0),d0
+	cmp	12,d0
+	jmp	grain_h3_back
+
+# W: planner selector @ 0x60385a47 (a2 = h, a3 = P). Returns 0 (stock) or 1 (ours: ART planner then restore key).
+_drv_tramp_grain_wl:
+	add	-4,sp
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	a2,d0
+	call	_drv_grain_wl,[],0
+	add	12,sp
+	mov	d0,(48,sp)
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(sp),d0
+	cmp	0,d0
+	bne	1f
+	add	4,sp
+	mov	(11308,a2),d0
+	cmp	12,d0
+	jmp	grain_wl_back
+1:
+	mov	a2,a0
+	add	-4,sp
+	call	fw_art_plan,[],4
+	add	4,sp
+	mov	d0,(sp)
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	a2,d0
+	call	_drv_grain_wl_after,[],0
+	add	12,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(sp),d0
+	add	4,sp
+	jmp	grain_wl_after
+
+# D: detail block gate @ 0x6036b175 (a0 = ctx; caller frame [d2],4).
+_drv_tramp_grain_det:
+	add	-4,sp
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	a0,d0
+	call	_drv_grain_detail,[],0
+	add	12,sp
+	mov	d0,(48,sp)
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(sp),d0
+	add	4,sp
+	cmp	0,d0
+	bne	1f
+	mov	(24,a0),a1
+	mov	1,d2
+	jmp	grain_det_back
+1:
+	add	-1,d0
+	retf	[d2],4
+
+_drv_fw_tex_build:
+	mov	d0,a0
+	mov	d1,a1
+	add	-4,sp
+	call	fw_tex_build,[d2,d3,a2,a3],28
+	add	4,sp
+	mov	a0,d0
+	rets
+
+_drv_fw_tex_release:
+	mov	d0,a0
+	mov	d1,a1
+	add	-4,sp
+	call	fw_tex_release,[a2,a3],12
 	add	4,sp
 	rets

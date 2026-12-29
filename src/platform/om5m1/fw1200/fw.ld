@@ -99,3 +99,25 @@ f_nd_limit     = 0x6059cb7b;   /* call [d2,d3,a2,a3],44 */
 f_rename        = 0x606ab83c;   /* call [d2,d3,a2,a3],36 */
 f_dcache_inv    = 0x60844274;   /* call [d2,d3,a2,a3],28 */
 f_reset_request = 0x60058ab4;   /* retf [],0 (watchdog reset request) */
+
+/* Allocator large-layout hook & setting 111 rebuild callback (pictprof.c) */
+f_mode_changed  = 0x602d9f26;   /* ret [],4: rebuild picture mode (setting 111) */
+alloc_back      = 0x60421e87;   /* 0x60421e81 + 6 (single icache line 0x60421e80..0x60421e8f) */
+
+/* SS_REC/ID_ST_SETVAL (0x0202) key handler (pictprof.c) */
+cc_key_back     = 0x60efaa87;   /* 0x60efaa82 + 5 (single icache line 0x60efaa80..0x60efaa8f) */
+f_gui_blk_read  = 0x60d3eda6;   /* call [],4 */
+f_gui_blk_write = 0x60d3edbe;   /* call [d2,a2],16 */
+
+/* Film grain hooks and helpers (graindrv.c) */
+fw_art_plan     = 0x60387588;   /* call [],4 */
+fw_plain_plan   = 0x6039a43d;   /* call [],4 */
+fw_tex_build    = 0x6039f0eb;   /* call [d2,d3,a2,a3],28 */
+fw_tex_release  = 0x6039fa3a;   /* call [a2,a3],12 */
+grain_wl_back   = 0x60385a4d;   /* 0x60385a47 + 6 */
+grain_wl_after  = 0x60385a5f;   /* after call fw_plain_plan */
+grain_h3_back   = 0x60385aec;   /* 0x60385ae6 + 6 */
+grain_h2_back   = 0x603a0829;   /* 0x603a0824 + 5 */
+grain_sel_back  = 0x603e7f4c;   /* 0x603e7f45 + 7 */
+grain_set_back  = 0x6036b236;   /* 0x6036b230 + 6 (shifted +2B for single icache line 0x6036b230..3f) */
+grain_det_back  = 0x6036b17a;   /* 0x6036b175 + 5 */
