@@ -171,6 +171,9 @@ static int nd_unexpected(const char *what)
     return 1;
 }
 
+static void pics_build(void);
+static u32 pics_put(void);
+
 int drv_nd_install(u32 m, u32 choice)
 {
     static const u8 slow[5] = {0xa0, 0x01, 0xc8, 0x0c, 0xa0};       /* cmp 1,d0; beq +12; cmp 2,d0 */
@@ -226,17 +229,244 @@ int drv_nd_install(u32 m, u32 choice)
     drv_dcache_evict();
     if (!rec_cached(REC_ND, nd_values, m, 2))
         log_printf(OMK_LOG_WARN, "live nd: cached view of 1682 range record is still old");
+    pics_build();
+    pics_put();
     log_printf(OMK_LOG_INFO, "live nd: up to ND%u", 1u << m);
     return 0;
 }
 
-/* Re-apply UI_VT if firmware unpacked GUI data after sleep/language change */
+/* Runtime-composed shooting-screen icons for E144 v1.2:
+ *   IMG_TABLE[8290] = ND32 (LV Simulation Off), built from 8289 (ND16) + 8288 (8->3) + 8286 (2)
+ *   IMG_TABLE[8295] = ND32 LV (LV Simulation On), built from 8294 (ND16 LV) + 8288 (8->3) + 8286 (2)
+ * All 6 GUI icon tables already reference 8290 and 8295, so no GUI table patching is needed. */
+#define IMG_RECORD0 0xa3091010u
+#define IMG_TABLE 0xa3638590u
+#define IMG_TYPE 14
+#define IMG_STUB_TYPE 1
+#define IMG_PAL 7
+#define BITMAP_0B 0x0b
+#define PIC_W 39
+#define PIC_H 40
+#define PIC_MAX (PIC_W * PIC_H)
+#define PIC_WHITE 4
+#define PIC_ND32 8290u
+#define PIC_ND32_LV 8295u
+#define PIC_ND16 8289u
+#define PIC_ND16_LV 8294u
+#define PIC_ND8 8288u
+#define PIC_ND2 8286u
+
+static u32 pic_obj[2];                      /* [0] = 8290 (ND32), [1] = 8295 (ND32 LV) */
+static u8 pics_state;                       /* 0 not tried, 1 built, 2 failed */
+
+static u32 rd32(u32 a)
+{
+    volatile const u8 *p = (volatile const u8 *)a;
+
+    return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24;
+}
+
+static void wr32(volatile u8 *p, u32 v)
+{
+    p[0] = v;
+    p[1] = v >> 8;
+    p[2] = v >> 16;
+    p[3] = v >> 24;
+}
+
+static int table_ok(void)
+{
+    return *(volatile const u32 *)IMG_RECORD0 == IMG_TABLE;
+}
+
+static int is_stub_pic(u32 o)
+{
+    return o && (rd32(o) & 0xffff) == IMG_STUB_TYPE && (rd32(o) >> 16) == 0 && (rd32(o + 4) & 0xffff) == 0;
+}
+
+static int pic_decode_full(u32 num, u8 *px)
+{
+    u32 o = ((volatile const u32 *)IMG_TABLE)[num], data, size, hdr, x = 0, y = 0, i, k, lo, hi, bit, code, c, run;
+
+    if (!o || (rd32(o) & 0xffff) != IMG_TYPE || (rd32(o) >> 16) != PIC_W || (rd32(o + 4) & 0xffff) != PIC_H)
+        return -1;
+    size = rd32(o + 12);
+    data = rd32(o + 16);
+    hdr = rd32(data);
+    if ((hdr >> 24) != BITMAP_0B || (hdr & 0xfff) != PIC_H - 1 || ((hdr >> 12) & 0xfff) != PIC_W - 1 ||
+        size > 4 + 8 * PIC_MAX)
+        return -1;
+    mem_set(px, 0, PIC_MAX);
+    for (i = 4; i + 8 <= size && y < PIC_H; i += 8) {
+        lo = rd32(data + i);
+        hi = rd32(data + i + 4);
+        for (k = 0; k < 5 && y < PIC_H; k++) {
+            bit = 12 * k;
+            code = (bit < 32 ? lo >> bit | (bit > 20 ? hi << (32 - bit) : 0) : hi >> (bit - 32)) & 0xfff;
+            c = code >> 4;
+            run = (code & 15) + 1;
+            if (x + run > PIC_W)
+                return -1;
+            mem_set(px + y * PIC_W + x, (u8)c, run);
+            x += run;
+            if (x == PIC_W) {
+                x = 0;
+                y++;
+            }
+        }
+    }
+    return 0;
+}
+
+static u32 pic_encode(const u8 *cv, volatile u8 *out)
+{
+    u32 x, y, n = 0, run, code, bit, lo = 0, hi = 0;
+
+    for (y = 0; y < PIC_H; y++)
+        for (x = 0; x < PIC_W; x += run) {
+            for (run = 1; x + run < PIC_W && run < 16 && cv[y * PIC_W + x + run] == cv[y * PIC_W + x]; run++)
+                ;
+            if (out) {
+                code = (u32)cv[y * PIC_W + x] << 4 | (run - 1);
+                bit = 12 * (n % 5);
+                if (bit < 32) {
+                    lo |= code << bit;
+                    if (bit > 20)
+                        hi |= code >> (32 - bit);
+                } else {
+                    hi |= code << (bit - 32);
+                }
+                if (n % 5 == 4) {
+                    wr32(out + 4 + n / 5 * 8, lo);
+                    wr32(out + 8 + n / 5 * 8, hi);
+                    lo = hi = 0;
+                }
+            }
+            n++;
+        }
+    if (out && n % 5) {
+        wr32(out + 4 + n / 5 * 8, lo);
+        wr32(out + 8 + n / 5 * 8, hi);
+    }
+    return n;
+}
+
+static u32 pic_build_nd32(u32 base_pic, u32 y0, u8 *cv, u8 *src)
+{
+    u32 x, y, size;
+    volatile u8 *obj;
+
+    if (pic_decode_full(base_pic, cv))
+        return 0;
+    /* Shift 'ND' left 1 px (x=4..18 -> x=3..17), clear x=18..35 to white fill */
+    for (y = y0; y <= y0 + 12; y++) {
+        for (x = 4; x <= 18; x++)
+            cv[y * PIC_W + (x - 1)] = cv[y * PIC_W + x];
+        for (x = 18; x <= 35; x++)
+            cv[y * PIC_W + x] = PIC_WHITE;
+    }
+    /* Copy '8' from ND8 (x=26..32, y=13..25) to dx=19..25, dy=y0..y0+12 and carve left side into '3' */
+    if (pic_decode_full(PIC_ND8, src))
+        return 0;
+    for (y = 0; y <= 12; y++)
+        for (x = 0; x <= 6; x++)
+            cv[(y0 + y) * PIC_W + (19 + x)] = src[(13 + y) * PIC_W + (26 + x)];
+    {
+        static const u8 carve[9][2] = {
+            {1, 1}, /* dy+2: dx+1 */
+            {0, 1}, /* dy+3: dx+0..1 */
+            {0, 2}, /* dy+4: dx+0..2 */
+            {0, 1}, /* dy+5: dx+0..1 */
+            {0, 1}, /* dy+6: dx+0..1 */
+            {0, 1}, /* dy+7: dx+0..1 */
+            {0, 1}, /* dy+8: dx+0..1 */
+            {0, 1}, /* dy+9: dx+0..1 */
+            {1, 1}, /* dy+10: dx+1 */
+        };
+        u32 r, cx;
+
+        for (r = 0; r < 9; r++)
+            for (cx = carve[r][0]; cx <= carve[r][1]; cx++)
+                cv[(y0 + 2 + r) * PIC_W + (19 + cx)] = PIC_WHITE;
+    }
+    /* Copy '2' from ND2 (x=26..33, y=13..25) to dx=27..34, dy=y0..y0+12 */
+    if (pic_decode_full(PIC_ND2, src))
+        return 0;
+    for (y = 0; y <= 12; y++)
+        for (x = 0; x <= 7; x++)
+            cv[(y0 + y) * PIC_W + (27 + x)] = src[(13 + y) * PIC_W + (26 + x)];
+
+    size = 4 + (pic_encode(cv, 0) + 4) / 5 * 8;
+    obj = mem_alloc(24 + size);
+    if (!obj)
+        return 0;
+    wr32(obj, IMG_TYPE | (u32)PIC_W << 16);
+    wr32(obj + 4, PIC_H | 8u << 16);
+    wr32(obj + 8, 0);
+    wr32(obj + 12, size);
+    wr32(obj + 16, (u32)obj + 24);
+    wr32(obj + 20, IMG_PAL);
+    wr32(obj + 24, ((PIC_H - 1) & 0xfff) | ((PIC_W - 1) & 0xfff) << 12 | (u32)BITMAP_0B << 24);
+    pic_encode(cv, obj + 24);
+    return (u32)obj;
+}
+
+static void pics_build(void)
+{
+    volatile const u32 *t = (volatile const u32 *)IMG_TABLE;
+    u8 *cv, *src;
+
+    if (pics_state || !table_ok())
+        return;
+    pics_state = 2;
+    if (!is_stub_pic(t[PIC_ND32]) || !is_stub_pic(t[PIC_ND32_LV])) {
+        log_printf(OMK_LOG_WARN, "live nd: picture 8290/8295 not stub, no ND32 shooting icons");
+        return;
+    }
+    cv = mem_alloc(2 * PIC_MAX);
+    if (!cv)
+        return;
+    src = cv + PIC_MAX;
+    pic_obj[0] = pic_build_nd32(PIC_ND16, 13, cv, src);
+    pic_obj[1] = pic_build_nd32(PIC_ND16_LV, 10, cv, src);
+    mem_free(cv);
+    if (!pic_obj[0] || !pic_obj[1]) {
+        log_printf(OMK_LOG_WARN, "live nd: could not build ND32 shooting icons");
+        pic_obj[0] = pic_obj[1] = 0;
+        return;
+    }
+    pics_state = 1;
+}
+
+static u32 pics_put(void)
+{
+    volatile u32 *t = (volatile u32 *)IMG_TABLE;
+    u32 n = 0;
+
+    if (pics_state != 1 || !table_ok())
+        return 0;
+    if (is_stub_pic(t[PIC_ND32])) {
+        t[PIC_ND32] = pic_obj[0];
+        n++;
+    }
+    if (is_stub_pic(t[PIC_ND32_LV])) {
+        t[PIC_ND32_LV] = pic_obj[1];
+        n++;
+    }
+    return n;
+}
+
+/* Re-apply UI_VT and ND32 shooting icons if firmware unpacked GUI data after sleep/language change */
 int drv_nd_service(void)
 {
     int r = 0;
 
     if (!max)
         return 0;
+    if (!pics_state)
+        pics_build();
+    if (pics_put())
+        r = 1;
     if (!vt_ours() && vt_stock() && !vt_put())
         r = 1;
     return r;
