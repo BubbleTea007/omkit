@@ -7,6 +7,8 @@ typedef struct {
 
 static const span_t jumps[] = {
     {0x6031f7c1, 6},                        /* API 0x80001 (OMK_EV_S1_API) */
+    {0x602d7481, 6},                        /* default setting availability checker (OMK_EV_PICTMODE_CHECK) */
+    {0x60d120c7, 7},                        /* checkPcMode USB choice getter call (USB hold, debug) */
     {0x6089dfb2, 5},                        /* power-off (CameraCommon::shutDown +5) */
     {0x601b1ba7, 6},                        /* card off (msg 53 unmount entry) */
     {0x6089e0a2, 6},                        /* sleep (CameraCommon::startSleep +6) */

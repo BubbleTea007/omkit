@@ -6,9 +6,18 @@
 
 # the settings: the settings writer runs followers (the camera saves the cells to flash itself)
 f_setting_write
-# a restart, the caches
+# a restart, shutdown, the caches
 f_reset_request
+f_shutdown
 f_dcache_*
+# debug automation, HFW callback executor and USB choice internals
+f_scheap_alloc
+f_camera_common
+f_hfw_*
+f_dial_*
+f_key_api
+f_app_event
+f_usb_choice_get
 # the card and files: core's log, store and module files go through these, under core's card rules (busy, USB, power)
 f_fopen
 f_fopen_flags

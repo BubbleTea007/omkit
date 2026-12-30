@@ -9,7 +9,7 @@
 	.global	_drv_ev_create, _drv_ev_wait, _drv_ev_set, _drv_ev_clear
 	.global	_drv_fwheap_alloc, _drv_fwheap_free, _drv_setting_read, _drv_setting_write, _drv_setting_get, _drv_date, _drv_key_up
 	.global	_drv_dcache_wbinv_fw
-	.global	_drv_tramp_s1
+	.global	_drv_tramp_pm, _drv_orig_pm, _drv_tramp_s1
 	.global	_drv_tramp_off, _drv_tramp_card, _drv_tramp_sleep, _drv_tramp_gate, _drv_tramp_wake
 	.global	_drv_fw_mode_tone, _drv_fw_mode_k, _drv_tramp_isp_w, _drv_tramp_isp_b
 	.global	_drv_tramp_nd, _drv_tramp_nd_slow, _drv_tramp_nd_total, _drv_tramp_nd_frame, _drv_tramp_nd_number
@@ -290,6 +290,61 @@ _drv_tramp_s1:
 	movm	(sp),[d2,d3,a2,a3,other]
 	.byte	0xfc,0xdc,0x01,0x00,0x08,0x00	# displaced: mov 0x80001,a0
 	jmp	s1_back
+
+# Default setting availability checker 0x602d7481 (OMK_EV_PICTMODE_CHECK).
+# All 6 callers invoke call 0x602d7481,[d2,d3,a2],20; callee returns with ret [d2,d3,a2],20.
+# d0 = setting id, d1 = kind (0 = availability), a0 = value/mode. First instruction clobbers d2.
+_drv_tramp_pm:
+	mov	d0,d2
+	exthu	d2
+	cmp	111,d2
+	bne	1f
+	mov	d1,d2
+	extbu	d2
+	cmp	0,d2
+	bne	1f
+	add	-24,sp
+	mov	d0,(0,sp)
+	mov	d1,(4,sp)
+	mov	a0,(8,sp)
+	mov	a1,(12,sp)
+	clr	d0
+	mov	d0,(16,sp)
+	mov	sp,a0
+	mov	a0,d0
+	mov	(8,a0),a0
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d1
+	add	-4,sp
+	mov	d1,(sp)
+	add	-32,sp
+	call	_drv_hook_pm,[],0
+	add	32,sp
+	mov	(sp),d1
+	add	4,sp
+	mov	d1,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(20,sp),d0
+	add	24,sp
+	ret	[d2,d3,a2],20
+1:	.byte	0xfc,0xaa,0x4c,0x7e,0x0d,0x62	# displaced: movbu (0x620d7e4c),d2
+	jmp	pm_back
+
+_drv_orig_pm:
+	movm	[d2,d3,a2,a3],(sp)
+	mov	d0,a2
+	mov	(0,a2),d0
+	mov	(4,a2),d1
+	mov	(8,a2),a0
+	mov	(12,a2),a1
+	add	-4,sp
+	call	orig_pm_body,[d2,d3,a2],20
+	add	4,sp
+	movm	(sp),[d2,d3,a2,a3]
+	rets
+orig_pm_body:
+	.byte	0xfc,0xaa,0x4c,0x7e,0x0d,0x62	# displaced: movbu (0x620d7e4c),d2
+	jmp	pm_back
 
 # Power hooks (only the two single-icache-line verified sites for minimal bring-up)
 	.macro	POWER_HOOK kind, arg
@@ -1190,6 +1245,102 @@ _drv_ptp_reg_fw:
 	rets
 
 	.ifdef	OMK_DEBUG
+	.global	_drv_key_api, _drv_dial_slot, _drv_dial_step, _drv_app_event
+	.global	_drv_scheap_alloc, _drv_camera_common, _drv_hfw_job_off, _drv_hfw_executor, _drv_hfw_post
+	.global	_drv_tramp_usb
+
+_drv_key_api:
+	add	-4,sp
+	call	f_key_api,[d2,d3],16
+	add	4,sp
+	rets
+
+_drv_dial_slot:
+	add	-4,sp
+	call	f_dial_slot,[d2,d3],8
+	add	4,sp
+	rets
+
+_drv_dial_step:
+	add	-4,sp
+	call	f_dial_step,[d2,d3],16
+	add	4,sp
+	rets
+
+_drv_app_event:
+	add	-4,sp
+	call	f_app_event,[d2],8
+	add	4,sp
+	rets
+
+_drv_scheap_alloc:
+	add	-4,sp
+	call	f_scheap_alloc,[],4
+	add	4,sp
+	mov	a0,d0
+	rets
+
+_drv_camera_common:
+	add	-4,sp
+	call	f_camera_common,[],4
+	add	4,sp
+	mov	a0,d0
+	rets
+
+_drv_hfw_job_off:
+	add	-12,sp
+	mov	d1,(4,sp)
+	clr	d1
+	mov	d1,(8,sp)
+	mov	d0,a0
+	mov	1,d0
+	mov	11,d1
+	mov	f_shutdown,a1
+	call	f_hfw_job_new,[d2,a2],20
+	add	12,sp
+	mov	a0,d0
+	rets
+
+_drv_hfw_executor:
+	add	-4,sp
+	call	f_hfw_executor,[],4
+	add	4,sp
+	mov	a0,d0
+	rets
+
+_drv_hfw_post:
+	mov	d0,a0
+	mov	d1,a1
+	clr	d0
+	add	-4,sp
+	call	f_hfw_post,[d2,d3,a2,a3],28
+	add	4,sp
+	rets
+
+# checkPcMode 0x60d120c7 replaces call f_usb_choice_get,[],0 (7 bytes)
+_drv_tramp_usb:
+	call	f_usb_choice_get,[],0
+	add	-8,sp
+	mov	d0,(0,sp)
+	mov	a0,(4,sp)
+	mov	sp,a0
+	mov	a0,d0
+	mov	(4,a0),a0
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d1
+	add	-4,sp
+	mov	d1,(sp)
+	add	-32,sp
+	call	_drv_usb_filter,[],0
+	add	32,sp
+	mov	(sp),d1
+	add	4,sp
+	mov	d1,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	mov	(0,sp),d0
+	add	8,sp
+	jmp	usb_back
+
 	.global	_drv_ptp_entry, _drv_ptp_send_fw, _drv_ptp_recv_len_fw, _drv_ptp_recv_fw
 
 # Dispatcher 0x614be197 calls (a2) with a0=req, a1=resp; preserve all callee-saved registers & other.

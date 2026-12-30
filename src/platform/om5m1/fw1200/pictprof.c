@@ -259,6 +259,11 @@ typedef struct {
     u32 fav_hold;
     u32 fav_boot_done;
     u32 ok_down;
+#ifdef OMK_DEBUG
+    u32 dial_head;
+    u32 dial_t[32];
+    u32 dial_w[32];
+#endif
 } shared_t;
 
 static volatile shared_t *shared(void)
@@ -1120,6 +1125,11 @@ u32 drv_ui_swallow(u32 id, u32 kind, u32 value, u32 ra)
         sh->swallowed++;
         sh->swallow_kind = kind;
         sh->dial_last = (value & 0xffffu) | ((id == ID_CC_VIVID) << 16) | (kind << 24);
+#ifdef OMK_DEBUG
+        sh->dial_t[sh->dial_head % 32u] = drv_ticks();
+        sh->dial_w[sh->dial_head % 32u] = sh->dial_last;
+        sh->dial_head++;
+#endif
         return 1;
     }
     return 0;
@@ -2173,3 +2183,99 @@ void drv_prof_stats(drv_prof_info *st)
         st->recalcs = sh->recalcs;
     }
 }
+
+#ifdef OMK_DEBUG
+#define DIAL_TRACE 32u
+#define ID_ITEM_NOW 2148u
+
+static char lower_c(char c)
+{
+    return c >= 'A' && c <= 'Z' ? (char)(c + ('a' - 'A')) : c;
+}
+
+u32 drv_look_trace(u32 *from, u32 *lost, u32 *t, u32 *w, u32 max)
+{
+    volatile shared_t *sh = shared();
+    u32 head, i, n = 0;
+
+    *lost = 0;
+    if (!sh)
+        return 0;
+    head = sh->dial_head;
+    if (head - *from > DIAL_TRACE) {
+        *lost = head - DIAL_TRACE - *from;
+        *from = head - DIAL_TRACE;
+    }
+    for (i = *from; i != head && n < max; i++, n++) {
+        t[n] = sh->dial_t[i % DIAL_TRACE];
+        w[n] = sh->dial_w[i % DIAL_TRACE];
+    }
+    *from = i;
+    return n;
+}
+
+u32 drv_look_item_now(void)
+{
+    return drv_gui_state() == GUI_CC_EDITOR ? *(const volatile u16 *)CC_CUR_ITEM : drv_setting_read(ID_ITEM_NOW);
+}
+
+int drv_look_choose(int on, u32 index)
+{
+    volatile shared_t *sh = shared();
+    u32 st;
+
+    if (!sh || !look_installed)
+        return -1;
+    if (!on) {
+        if (sh->look) {
+            sh->look = 0;
+            sh->look_ui = 0;
+            sh->look_seq++;
+            look_hint_put();
+            drv_wake();
+        }
+        return 0;
+    }
+    if (index >= sh->look_count)
+        return -1;
+    if (!drv_prof_base())
+        return -4;
+    st = drv_lock();
+    if (sh->fav_live)
+        fav_leave_overlay(sh, 0);
+    if (sh->look_index != index) {
+        sh->look_index = index;
+        sh->fav_match_ui = index < OMK_LOOK_MAX ? sh->fv.match_of[index] : 0;
+        sh->ed_stale = 1;
+        if (sh->look)
+            sh->look_pick++;
+    }
+    if (!sh->look) {
+        sh->look = 1;
+        sh->look_ui = 1;
+        sh->look_seq++;
+        look_hint_put();
+    }
+    drv_unlock(st);
+    drv_wake();
+    return 0;
+}
+
+int drv_look_find(const char *name)
+{
+    volatile shared_t *sh = shared();
+    const char *n;
+    u32 i, k;
+
+    if (!sh || !look_installed || !look_names || !name || !name[0])
+        return -1;
+    for (i = 0; i < sh->look_count; i++) {
+        n = (const char *)(look_names + i * LOOK_NAME_BYTES);
+        for (k = 0; k < LOOK_NAME_BYTES && name[k] && n[k] && lower_c(name[k]) == lower_c(n[k]); k++)
+            ;
+        if (k < LOOK_NAME_BYTES && !name[k] && !n[k])
+            return (int)i;
+    }
+    return -1;
+}
+#endif

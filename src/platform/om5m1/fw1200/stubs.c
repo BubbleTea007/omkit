@@ -48,37 +48,6 @@ void drv_still_drop(struct omk_mod *m) { (void)m; }
 
 #ifdef OMK_DEBUG
 /* Clean stubs for unported debug-only platform hooks on E144 v1.2. */
-u32 drv_power_probe(u32 *w, u32 max) { (void)w; (void)max; return 0; }
-
-int drv_shutter(u32 key, int down, u32 path) { (void)key; (void)down; (void)path; return -1; }
-int drv_look_choose(int on, u32 index) { (void)on; (void)index; return -1; }
-int drv_look_find(const char *name) { (void)name; return -1; }
-u32 drv_look_trace(u32 *from, u32 *lost, u32 *t, u32 *w, u32 max) {
-    (void)from; (void)t; (void)w; (void)max;
-    if (lost) *lost = 0;
-    return 0;
-}
-u32 drv_look_item_now(void) { return 0; }
-
-int drv_restart_request(void) { return -1; }
-int drv_restart_hfw(void) { return -1; }
-int drv_usb_hold_install(void) { return -1; }
-void drv_usb_hold(u32 mode) { (void)mode; }
-u32 drv_usb_hold_get(void) { return 0; }
-u32 drv_usb_hold_hits(void) { return 0; }
-void drv_usb_probe(drv_usb_info *u) {
-    if (u) {
-        u->choice = 0;
-        u->factor = 0;
-        u->link = 0;
-        u->app = 0xffffffffu;
-    }
-}
-
-int drv_ok_key(int down) { (void)down; return -1; }
-int drv_key(u32 code, int down) { (void)code; (void)down; return -1; }
-int drv_dial(int rear, int detents) { (void)rear; (void)detents; return -1; }
-
 void drv_prof_choose(u32 prof) { (void)prof; }
 int drv_prof_lv_read(drv_lv_view *v) { (void)v; return -1; }
 
@@ -89,8 +58,6 @@ int drv_fx_setup(u32 before, u32 max, u32 idle_ms, void *mem, u32 bytes) {
 }
 int drv_fx_lease(u32 bytes) { (void)bytes; return -2; }
 void drv_fx_service(u32 now) { (void)now; }
-
-volatile u32 *drv_probe_crumb(void) { return 0; }
 
 int drv_dsp_install(void) { return -2; }
 int drv_dsp_run(const drv_dsp_req *q, drv_dsp_res *o) { (void)q; (void)o; return -2; }

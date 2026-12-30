@@ -32,6 +32,7 @@ f_dcache_wbinv = 0x608441c0;
 
 /* Event hook return address (strictly inside single 16-byte icache line 0x6031f7c0..0x6031f7cf) */
 s1_back        = 0x6031f7c7;   /* API 0x80001 @ 0x6031f7c1 + 6 */
+pm_back        = 0x602d7487;   /* default setting avail checker @ 0x602d7481 + 6 (line 0x602d7480..0x602d748f) */
 
 /* Power hook return addresses (all 5 strictly inside a single 16-byte icache line) */
 off_back       = 0x6089dfb7;   /* CameraCommon::shutDown +5 (0x6089dfb2 + 5) */
@@ -101,6 +102,18 @@ f_nd_limit     = 0x6059cb7b;   /* call [d2,d3,a2,a3],44 */
 f_rename        = 0x606ab83c;   /* call [d2,d3,a2,a3],36 */
 f_dcache_inv    = 0x60844274;   /* call [d2,d3,a2,a3],28 */
 f_reset_request = 0x60058ab4;   /* retf [],0 (watchdog reset request) */
+f_key_api       = 0x60327246;   /* call [d2,d3],16 (API 0xD0002 key event) */
+f_app_event     = 0x60046568;   /* call [d2],8 (application queue event) */
+f_dial_slot     = 0x60130494;   /* call [d2,d3],8 (dial id -> slot) */
+f_dial_step     = 0x60130407;   /* call [d2,d3],16 (dial step detents) */
+f_scheap_alloc  = 0x60023796;   /* call [],4 -> a0 (cached heap of CPU 0) */
+f_camera_common = 0x6089d9ab;   /* call [],4 -> a0 (CameraCommon singleton) */
+f_shutdown      = 0x6089dfad;   /* CameraCommon::shutDown */
+f_hfw_job_new   = 0x608588ed;   /* call [d2,a2],20 (HFW job constructor) */
+f_hfw_executor  = 0x608584d4;   /* call [],4 -> a0 (OlyHfwCallbackManager) */
+f_hfw_post      = 0x60858597;   /* call [d2,d3,a2,a3],28 (post HFW job) */
+f_usb_choice_get = 0x60d05efb;  /* call [],0 -> d0 (USB choice word) */
+usb_back        = 0x60d120ce;   /* checkPcMode @ 0x60d120c7 + 7 (line 0x60d120c0..0x60d120cf) */
 
 /* Allocator large-layout hook & setting 111 rebuild callback (pictprof.c) */
 f_mode_changed  = 0x602d9f26;   /* ret [],4: rebuild picture mode (setting 111) */

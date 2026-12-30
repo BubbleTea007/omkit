@@ -72,6 +72,18 @@ static const struct {
     {0x60051078, {0x86, 0x83, 0x9a, 0x00, 0xcd, 0xba, 0x28, 0xc0}},   /* OlyEvSt */
     {0x6005123a, {0x86, 0x83, 0x9a, 0x00, 0xcd, 0xf8, 0x26, 0xc0}},   /* OlyEvCl */
     {0x602d9f26, {0xf8, 0xfe, 0xfc, 0x80, 0x6f, 0xdd, 0x64, 0x71}},   /* f_mode_changed (setting 111 rebuild) */
+#ifdef OMK_DEBUG
+    {0x60023796, {0xfa, 0xc8, 0x80, 0x00, 0xc5, 0x05, 0x00, 0xca}},   /* scheap_alloc */
+    {0x6089d9ab, {0xfc, 0xa0, 0xe4, 0x38, 0xe4, 0x61, 0xb0, 0x00}},   /* CameraCommon */
+    {0x608588ed, {0x92, 0xfc, 0xce, 0xd8, 0xd5, 0xb4, 0x60, 0x6a}},   /* HFW job constructor */
+    {0x608584d4, {0xfc, 0xa0, 0x0c, 0x18, 0xe4, 0x61, 0xb0, 0x00}},   /* HFW callback executor */
+    {0x60858597, {0x82, 0x43, 0x04, 0x97, 0xbf, 0x00, 0xc9, 0x05}},   /* HFW job post */
+    {0x60058ab4, {0xfc, 0x81, 0xb0, 0x00, 0xf0, 0x8f, 0x80, 0x01}},   /* reset on request */
+    {0x60327246, {0x83, 0x86, 0xfc, 0xcc, 0x02, 0x00, 0x0d, 0x00}},   /* key API 0xD0002 */
+    {0x60046568, {0x08, 0x1d, 0xf1, 0xe4, 0x89, 0xcd, 0x08, 0x00}},   /* app event */
+    {0x60130494, {0x83, 0x00, 0x08, 0xfc, 0xa0, 0xf4, 0x14, 0x69}},   /* dial_slot */
+    {0x60130407, {0x87, 0xcd, 0x8c, 0x00, 0xc0, 0x08, 0xf8, 0x92}},   /* dial_step */
+#endif
 };
 
 extern u32 __image_end[];
@@ -396,13 +408,24 @@ int drv_boot_event(u32 i, char *name, u32 *time)
 }
 
 /* Event hooks. */
+typedef struct {
+    u32 d0, d1, a0, a1, arg4, result;
+} hook_regs;
+
+void drv_tramp_pm(void);
 void drv_tramp_s1(void);
+u32 drv_orig_pm(hook_regs *r);
+
+#define PM_REJECTED 0x100
 
 static const struct {
     u32 event, site, phases;
     u8 before[JMP_LEN];
     void (*tramp)(void);
 } hooks[] = {
+    /* default setting availability checker 0x602d7481 (fast-path filters id 111, kind 0) */
+    {OMK_EV_PICTMODE_CHECK, 0x602d7481, OMK_PH_NOTIFY_BEFORE | OMK_PH_REPLACE | OMK_PH_FILTER_AFTER | OMK_PH_NOTIFY_AFTER,
+     {0xfc, 0xaa, 0x4c, 0x7e, 0x0d}, drv_tramp_pm},
     /* API 0x80001 @ 0x6031f7c1 (mov 0x80001,a0, 6 bytes, inside 0x6031f7c0..0x6031f7cf) */
     {OMK_EV_S1_API, 0x6031f7c1, OMK_PH_NOTIFY_BEFORE, {0xfc, 0xdc, 0x01, 0x00, 0x08}, drv_tramp_s1},
 };
@@ -436,6 +459,30 @@ static u32 other_cpu_slot[16] __attribute__((aligned(64), section(".data.cpu_sha
 static volatile u32 *other_cpu_calls(void)
 {
     return (volatile u32 *)((u32)other_cpu_slot + UNCACHED);
+}
+
+static void pm_orig(void *data, void *ctx)
+{
+    hook_regs *r = ctx;
+    omk_ev_pictmode_check *d = data;
+
+    r->result = drv_orig_pm(r);
+    d->allowed = (r->result & 0xffff) == 0;
+}
+
+void drv_hook_pm(hook_regs *r)
+{
+    omk_ev_pictmode_check d;
+
+    if (drv_cpu() != 0) {
+        other_cpu_calls()[OMK_EV_PICTMODE_CHECK]++;
+        r->result = drv_orig_pm(r);
+        return;
+    }
+    d.mode = r->a0 & 0xffff;
+    d.allowed = 1;
+    if (!ev_dispatch(OMK_EV_PICTMODE_CHECK, &d, pm_orig, r) || d.allowed != ((r->result & 0xffff) == 0))
+        r->result = d.allowed ? 0 : PM_REJECTED;
 }
 
 static void s1_orig(void *data, void *ctx)
@@ -714,8 +761,190 @@ void drv_reset(u32 cause)
 
 u32 drv_ev_other_cpu(u32 event)
 {
-    (void)event;
+    return event < 16 ? other_cpu_calls()[event] : 0;
+}
+
+#define PROBE_CRUMB 0xa377fff0u
+
+volatile u32 *drv_probe_crumb(void)
+{
+    return (volatile u32 *)PROBE_CRUMB;
+}
+
+#define VSC0 0x9c000000u
+#define VSC_RSZ_OSD3 0x178u
+
+static u32 vsc(u32 off)
+{
+    return ((const volatile u32 *)VSC0)[off / 4];
+}
+
+u32 drv_gui_state(void);
+
+u32 drv_power_probe(u32 *w, u32 max)
+{
+    u32 v[7], n;
+
+    v[0] = *(const volatile u32 *)LEVER_OFF_FLAG;
+    v[1] = *(const volatile u32 *)0x61e417b0u;
+    v[2] = drv_gui_state();
+    v[3] = *(const volatile u8 *)0xa26917c8u;
+    v[4] = *(const volatile u32 *)0x6214fdfcu;
+    v[5] = app_state();
+    v[6] = max > 6 ? vsc(VSC_RSZ_OSD3) != 0 : 0;
+    for (n = 0; n < max && n < 7; n++)
+        w[n] = v[n];
+    return n;
+}
+
+int drv_key_api(u32 event, u32 state);
+void drv_app_event(u32 event, u32 arg);
+u32 drv_scheap_alloc(u32 size);
+u32 drv_camera_common(void);
+u32 drv_hfw_job_off(u32 mem, u32 camera_common);
+u32 drv_hfw_executor(void);
+void drv_hfw_post(u32 executor, u32 job);
+
+#define EV_REBOOT_REQUEST 0x041B006Bu
+
+int drv_restart_request(void)
+{
+    drv_app_event(EV_REBOOT_REQUEST, 0);
     return 0;
+}
+
+#define HFW_JOBS_REFUSED 820u
+#define HFW_JOB_SIZE 28u
+
+int drv_restart_hfw(void)
+{
+    u32 exec = drv_hfw_executor(), cc, mem;
+
+    if (!ram_ptr(exec))
+        return -1;
+    if (*(const volatile u16 *)(exec + HFW_JOBS_REFUSED))
+        return -2;
+    cc = drv_camera_common();
+    if (!ram_ptr(cc))
+        return -1;
+    mem = drv_scheap_alloc(HFW_JOB_SIZE);
+    if (!mem)
+        return -3;
+    drv_hfw_post(exec, drv_hfw_job_off(mem, cc));
+    return 0;
+}
+
+#define USB_SITE 0x60d120c7u
+#define USB_CHOICE 0x621b9420u
+#define USB_FACTOR 0x621b94e0u
+#define USB_TPC_STATE 0xa2366df0u
+#define KEY_OK 0x02000004u
+
+enum { USB_MODE, USB_HITS, USB_LAST, USB_SLOTS = 16 };
+static u32 usb_slot[USB_SLOTS] __attribute__((aligned(64), section(".data.cpu_shared")));
+static int usb_installed;
+
+void drv_tramp_usb(void);
+
+static volatile u32 *usb(void)
+{
+    return (volatile u32 *)((u32)usb_slot + UNCACHED);
+}
+
+void drv_usb_filter(u32 *d0)
+{
+    volatile u32 *u = usb();
+    u32 mode = u[USB_MODE];
+
+    if (!mode || drv_cpu() != 0)
+        return;
+    u[USB_LAST] = *d0;
+    u[USB_HITS]++;
+    *d0 = mode;
+    *(volatile u32 *)USB_CHOICE = mode;
+}
+
+int drv_usb_hold_install(void)
+{
+    static const u8 before[JMP_LEN] = {0xdd, 0x34, 0x3e, 0xff, 0xff};
+    int rc;
+
+    if (usb_installed)
+        return 0;
+    rc = drv_code_jump(USB_SITE, before, (void *)drv_tramp_usb);
+    usb_installed = !rc;
+    return rc;
+}
+
+void drv_usb_hold(u32 mode)
+{
+    usb()[USB_MODE] = mode;
+}
+
+u32 drv_usb_hold_get(void)
+{
+    return usb()[USB_MODE];
+}
+
+u32 drv_usb_hold_hits(void)
+{
+    return usb()[USB_HITS];
+}
+
+void drv_usb_probe(drv_usb_info *u)
+{
+    u32 w[6];
+
+    u->choice = *(const volatile u32 *)USB_CHOICE;
+    u->factor = *(const volatile u32 *)USB_FACTOR;
+    u->link = *(const volatile u8 *)USB_TPC_STATE;
+    u->app = drv_power_probe(w, 6) == 6 ? w[5] : 0xffffffffu;
+}
+
+int drv_ok_key(int down)
+{
+    return drv_key_api(KEY_OK, down ? 0 : 1) & 0xffff;
+}
+
+u32 drv_dial_slot(u32 id);
+void drv_dial_step(u32 id, u32 detents);
+#define DIAL_MAIN 0x02031902u
+#define DIAL_SUB 0x02031903u
+#define DIAL_MOST 8
+
+int drv_key(u32 code, int down)
+{
+    switch (code) {
+    case DRV_KEY_OK: case DRV_KEY_UP: case DRV_KEY_DOWN: case DRV_KEY_LEFT: case DRV_KEY_RIGHT: case DRV_KEY_INFO:
+    case DRV_KEY_MENU: case DRV_KEY_PLAY:
+        return drv_key_api(0x02000000u | code, down ? 0 : 1) & 0xffff;
+    }
+    return -1;
+}
+
+int drv_dial(int rear, int detents)
+{
+    u32 id = rear ? DIAL_SUB : DIAL_MAIN;
+
+    if (!detents || detents > DIAL_MOST || detents < -DIAL_MOST)
+        return -1;
+    if ((drv_dial_slot(id) & 0xff) == 0xff)
+        return -2;
+    drv_dial_step(id, (u32)detents);
+    return 0;
+}
+
+int drv_shutter(u32 key, int down, u32 path)
+{
+    if (key > DRV_SHUTTER_FULL)
+        return -1;
+    if (path == DRV_SHUTTER_WIFI) {
+        drv_app_event(0x041B0024u + 2 * key + (down ? 0 : 1), 0);
+        return 0;
+    }
+    if (path != DRV_SHUTTER_KEYS)
+        return -1;
+    return drv_key_api(0x02000100u + key, down ? 0 : 1) & 0xffff;
 }
 
 u32 drv_restart_cause(void)
