@@ -30,6 +30,7 @@ static const span_t jumps[] = {
     {0x60ccf624, 5},                        /* C3D_MAIN Color Creator renderer (editor.c, CPU 1) */
     {0x60421e81, 6},                        /* allocator setup large-layout hook (pictprof.c) */
     {0x60efaa82, 5},                        /* SS_REC/ID_ST_SETVAL (0x0202) key handler (pictprof.c) */
+    {0x60d7da66, 7},                        /* Timer 500 (direct-select 8s auto-exit) handler (pictprof.c) */
     {0x60385a47, 6},                        /* grain W: planner selector */
     {0x60385ae6, 6},                        /* grain H3: job cleanup gate */
     {0x603a0824, 5},                        /* grain H2: tile node builder fill */

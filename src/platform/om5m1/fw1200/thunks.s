@@ -20,7 +20,7 @@
 	.global	_drv_tramp_ndp_frame, _drv_tramp_ndp_req, _drv_tramp_ndp_done
 	.global	_drv_fw_buf_alloc, _drv_fw_buf_release, _drv_fw_buf_addr, _drv_fw_buf_free
 	.global	_drv_fw_nd_merge, _drv_fw_nd_limit
-	.global	_drv_fw_mode_changed, _drv_tramp_alloc, _drv_tramp_cc_key
+	.global	_drv_fw_mode_changed, _drv_tramp_alloc, _drv_tramp_cc_key, _drv_tramp_cc_timer
 	.global	_drv_gui_blk_read, _drv_gui_blk_write
 	.global	_drv_tramp_grain_sel, _drv_tramp_grain_set, _drv_tramp_grain_h2, _drv_tramp_grain_h3
 	.global	_drv_tramp_grain_wl, _drv_tramp_grain_det, _drv_fw_tex_build, _drv_fw_tex_release
@@ -1076,6 +1076,31 @@ _drv_tramp_cc_key:
 	movm	(sp),[d2,d3,a2,a3,other]
 	clr	d0
 	rets
+
+# Direct-select 8s inactivity auto-exit timer (timer 500) @ 0x60d7da66 (single icache line 0x60d7da60..0x60d7da6f).
+# Always stops timer 500 first (exact displaced call); skips posting EVT_END_DIRECT_SELECT (0x972b) in Film Look 0x0202.
+_drv_tramp_cc_timer:
+	call	f_gui_timer_stop,[d2,d3,a2,a3],24
+	movm	[d2,d3,a2,a3,other],(sp)
+	mov	psw,d2
+	add	-4,sp
+	mov	d2,(sp)
+	add	-32,sp
+	call	_drv_cc_timer_skip,[],0
+	add	32,sp
+	cmp	0,d0
+	bne	1f
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	jmp	cc_timer_back
+1:
+	mov	(sp),d2
+	add	4,sp
+	mov	d2,psw
+	movm	(sp),[d2,d3,a2,a3,other]
+	jmp	cc_timer_done
 
 _drv_gui_blk_read:
 	mov	(12,sp),a0

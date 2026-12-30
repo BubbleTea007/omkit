@@ -81,6 +81,7 @@
 
 /* SS_REC/ID_ST_SETVAL (0x0202) key handler (full FILMLOOK page suite on item 5029) */
 #define CC_KEY_SITE 0x60efaa82u             /* movm [d2,d3,a2,a3],(sp); add -28,sp */
+#define CC_TIMER_SITE 0x60d7da66u           /* timer 500 handler: call f_gui_timer_stop,[d2,d3,a2,a3],24 */
 #define CC_CUR_ITEM 0x61e5edf4u
 #define CC_ITEM_ID  5029u
 #define KEY_MSG_UP_ON    0x9004u
@@ -136,6 +137,7 @@ extern void drv_ui_write4(void);
 extern void drv_tramp_take(void);
 extern void drv_tramp_alloc(void);
 extern void drv_tramp_cc_key(void);
+extern void drv_tramp_cc_timer(void);
 extern int drv_gui_blk_read(u32 id, u32 size, void *buf);
 extern int drv_gui_blk_write(u32 id, u32 size, const void *buf, u32 notify);
 extern void drv_fw_mode_changed(void);
@@ -375,6 +377,7 @@ static u8 *grain_names;                     /* arena: OMK_GRAIN_TILES * LOOK_NAM
 static u32 take_installed;
 static u32 alloc_hooked;
 static u32 cc_key_installed;
+static u32 cc_timer_installed;
 
 static int table_ok(void);
 static int look_hint_put(void);
@@ -917,6 +920,16 @@ u32 drv_cc_key(u32 msg, u32 arg)
     if (msg == KEY_MSG_INFO_OFF)
         return 1;
     return 0;
+}
+
+/* Suppress direct-select 8s inactivity auto-exit (timer 500 @ 0x60d7da66) while inside Film Look's 0x0202 editor. */
+u32 drv_cc_timer_skip(void)
+{
+    volatile shared_t *sh = shared();
+
+    if (!sh || !sh->look || !look_at || drv_cpu())
+        return 0;
+    return drv_gui_state() == GUI_CC_EDITOR && *(volatile const u16 *)CC_CUR_ITEM == CC_ITEM_ID;
 }
 
 static int is_info_read_ra(u32 ra)
@@ -1797,6 +1810,15 @@ int drv_look_install(int cache_inv, const char *slot)
             log_printf(OMK_LOG_WARN, "look: CC_KEY_SITE jump failed (%d), no INFO grain page toggle", rc);
         else
             cc_key_installed = 1;
+    }
+    if (!cc_timer_installed) {
+        static const u8 cc_timer_stock[5] = {0xdd, 0x16, 0x3a, 0xfd, 0xff};
+
+        rc = drv_code_jump(CC_TIMER_SITE, cc_timer_stock, (void *)drv_tramp_cc_timer);
+        if (rc)
+            log_printf(OMK_LOG_WARN, "look: CC_TIMER_SITE jump failed (%d), 8s auto-exit stays on", rc);
+        else
+            cc_timer_installed = 1;
     }
     rc = drv_edp_install();
     if (rc)

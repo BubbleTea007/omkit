@@ -120,9 +120,12 @@ f_mode_changed  = 0x602d9f26;   /* ret [],4: rebuild picture mode (setting 111) 
 alloc_back      = 0x60421e87;   /* 0x60421e81 + 6 (single icache line 0x60421e80..0x60421e8f) */
 
 /* SS_REC/ID_ST_SETVAL (0x0202) key handler (pictprof.c) */
-cc_key_back     = 0x60efaa87;   /* 0x60efaa82 + 5 (single icache line 0x60efaa80..0x60efaa8f) */
-f_gui_blk_read  = 0x60d3eda6;   /* call [],4 */
-f_gui_blk_write = 0x60d3edbe;   /* call [d2,a2],16 */
+cc_key_back      = 0x60efaa87;  /* 0x60efaa82 + 5 (single icache line 0x60efaa80..0x60efaa8f) */
+f_gui_timer_stop = 0x60d5147c;  /* call [d2,d3,a2,a3],24 (54/54 callers) */
+cc_timer_back    = 0x60d7da6d;  /* 0x60d7da66 + 7 (single icache line 0x60d7da60..0x60d7da6f) */
+cc_timer_done    = 0x60d7e9e0;  /* timer dispatcher epilogue (add 472,sp; ret [d2,d3,a2,a3],16) */
+f_gui_blk_read   = 0x60d3eda6;  /* call [],4 */
+f_gui_blk_write  = 0x60d3edbe;  /* call [d2,a2],16 */
 
 /* Film grain hooks and helpers (graindrv.c) */
 fw_art_plan     = 0x60387588;   /* call [],4 */
