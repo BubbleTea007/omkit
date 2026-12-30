@@ -7,7 +7,7 @@
 	.global	_drv_findfirst, _drv_findnext, _drv_findclose
 	.global	_drv_sleep, _drv_ticks, _drv_cpu, _drv_lock, _drv_unlock
 	.global	_drv_ev_create, _drv_ev_wait, _drv_ev_set, _drv_ev_clear
-	.global	_drv_fwheap_alloc, _drv_fwheap_free, _drv_setting_read, _drv_date, _drv_key_up
+	.global	_drv_fwheap_alloc, _drv_fwheap_free, _drv_setting_read, _drv_setting_write, _drv_setting_get, _drv_date, _drv_key_up
 	.global	_drv_dcache_wbinv_fw
 	.global	_drv_tramp_s1
 	.global	_drv_tramp_off, _drv_tramp_card, _drv_tramp_sleep, _drv_tramp_gate, _drv_tramp_wake
@@ -215,6 +215,20 @@ _drv_fwheap_free:
 _drv_setting_read:
 	add	-4,sp
 	call	f_setting_read,[],4
+	add	4,sp
+	rets
+
+# Settings writer (UI -> raw + followers): d0 id, d1 value
+_drv_setting_write:
+	add	-4,sp
+	call	f_setting_write,[],4
+	add	4,sp
+	rets
+
+# Settings getter (raw -> UI): d0 id -> d0 value
+_drv_setting_get:
+	add	-4,sp
+	call	f_setting_get,[],4
 	add	4,sp
 	rets
 
@@ -587,6 +601,11 @@ _drv_ui_write:
 	mov	(16,sp),a1
 	mov	orig_ui_write,a3
 	calls	(a3)
+	mov	d0,d2
+	add	-12,sp
+	call	_drv_ui_after_write,[],0
+	add	12,sp
+	mov	d2,d0
 	ret	[d2,d3,a2,a3],40
 
 # Method +4 write4: d0=id, a0=obj, a1=value. Always kind 0.
@@ -621,6 +640,11 @@ _drv_ui_write4:
 	mov	(12,sp),a0
 	mov	orig_ui_write4,a3
 	calls	(a3)
+	mov	d0,d2
+	add	-12,sp
+	call	_drv_ui_after_write,[],0
+	add	12,sp
+	mov	d2,d0
 	ret	[d2,d3,a2,a3],40
 
 # Shooting parameter reader hook at 0x602c91e3: a0 is dead (displaced: mov (20,sp),a0; clr d2; mov d0,(28840,a0)).

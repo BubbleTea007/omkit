@@ -88,7 +88,7 @@ $(OUT)/%.o: src/core/%.c src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 
-$(OUT)/drv.o: src/platform/$(PLATFORM)/drv.c src/platform/$(PLATFORM)/regions.h src/core/include/*.h src/sdk/include/*.h
+$(OUT)/drv.o: src/platform/$(PLATFORM)/drv.c src/platform/$(PLATFORM)/regions.h src/platform/$(PLATFORM)/setlist.h src/core/include/*.h src/sdk/include/*.h
 	@mkdir -p $(OUT)
 	$(TC)gcc $(CFLAGS) -c $< -o $@
 

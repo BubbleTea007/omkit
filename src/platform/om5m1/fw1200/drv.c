@@ -4,8 +4,11 @@
 #include "omk_drv.h"
 #include "omk_ev.h"
 #include "omk_hook.h"
+#include "omk_om5m1.h"
 #include "omk_power.h"
 #include "omk_log.h"
+#include "omk_svc.h"
+#include "setlist.h"
 #include "regions.h"
 
 #define CRASH_BASE 0x62a87000u
@@ -56,6 +59,8 @@ static const struct {
     {0x606ac7db, {0x3d, 0x51, 0xcd, 0xa4, 0xf5, 0xf0, 0x24, 0xa0}},   /* exists */
     {0x60051a2b, {0x08, 0xdd, 0xcb, 0xf9, 0xfd, 0xff, 0xb0, 0x10}},   /* dly_tsk_wrap */
     {0x602f17a0, {0x1c, 0xcd, 0x08, 0x00, 0xe0, 0x14, 0xdf, 0x00}},   /* setting_read */
+    {0x602cfe39, {0x1c, 0xcd, 0xd6, 0x12, 0xe0, 0x10, 0xdf, 0x00}},   /* setting_write */
+    {0x602d004a, {0x1c, 0xcd, 0x44, 0x10, 0xf0, 0x14, 0xdf, 0x00}},   /* setting_get */
     {0x6006d884, {0xfc, 0xa5, 0xfc, 0x06, 0xf0, 0x8f, 0x82, 0xfc}},   /* drv_lock */
     {0x6006d8cd, {0x82, 0xfc, 0xa4, 0x40, 0x00, 0xf0, 0x8f, 0xa0}},   /* drv_unlock */
     {0x60023818, {0xfa, 0xc8, 0x80, 0x00, 0xc5, 0x05, 0x00, 0xca}},   /* scheap_malloc */
@@ -78,12 +83,12 @@ const char *drv_platform(void)
 
 u32 drv_ext_level(void)
 {
-    return 0;
+    return OM5M1_EXT_LEVEL;
 }
 
 const char *drv_name(void)
 {
-    return "OM-5 (E144) 1.2";
+    return "om5m1 fw1200";
 }
 
 /* Firmware memory the broker may read and change */
@@ -638,9 +643,49 @@ int drv_wait_state(void)
     return core_flag;
 }
 
+/* om5m1.settings (omk_om5m1.h): the settings of setlist.h only, written through f_setting_write and read through
+ * f_setting_get */
+u32 drv_setting_get(u32 id);                /* thunks.s */
+
+static int st_write(omk_mod *m, const u16 *ids, const s16 *values, u32 n)
+{
+    u32 i;
+
+    if (drv_cpu() != 0)
+        return -3;
+    if (!m || sl_cells_ok(ids, values, n))
+        return -1;
+    for (i = 0; i < n; i++)
+        drv_setting_write(ids[i], (u32)(s32)values[i]);
+    return 0;
+}
+
+static int st_read(const u16 *ids, s16 *values, u32 n)
+{
+    u32 i;
+
+    if (!ids || !values || !n || n > SL_WRITE_MAX)
+        return -1;
+    for (i = 0; i < n; i++)
+        if (!sl_cell_known(ids[i]))
+            return -1;
+    while (n--)
+        *values++ = (s16)drv_setting_get(*ids++);
+    return 0;
+}
+
+static const om5m1_settings settings_svc = {OM5M1_SETTINGS_VERSION, sizeof(om5m1_settings), st_write, st_read};
+
+u32 drv_ev_ui_write_id, drv_ev_ui_after_write_id, drv_ev_ui_read_id;
+
 void drv_offers(void)
 {
-    /* No platform-specific services in minimal bring-up. */
+    if (ev_declare_drv(OM5M1_EV_UI_WRITE, OMK_PH_NOTIFY_AFTER, sizeof(om5m1_ui_write), &drv_ev_ui_write_id) ||
+        ev_declare_drv(OM5M1_EV_UI_AFTER_WRITE, OMK_PH_NOTIFY_AFTER, 0, &drv_ev_ui_after_write_id) ||
+        ev_declare_drv(OM5M1_EV_UI_READ, OMK_PH_NOTIFY_AFTER, sizeof(om5m1_ui_read), &drv_ev_ui_read_id))
+        log_printf(OMK_LOG_ERROR, "events: the platform's events not declared");
+    if (svc_offer_core(OM5M1_SETTINGS_SVC, OM5M1_SETTINGS_VERSION, &settings_svc, sizeof(settings_svc)))
+        log_printf(OMK_LOG_ERROR, "services: the platform's services not offered");
 }
 
 #ifdef OMK_DEBUG

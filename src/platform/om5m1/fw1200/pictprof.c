@@ -18,8 +18,10 @@
  *   - EXIF UserComment (S + 0xf7c) is stamped in drv_take_filter from TAKE_SITE (0x602c91e3). */
 #include "omk_drv.h"
 #include "omk_core.h"
+#include "omk_ev.h"
 #include "omk_log.h"
 #include "omk_mem.h"
+#include "omk_om5m1.h"
 
 #define UNCACHED DRV_UNCACHED
 
@@ -919,6 +921,22 @@ static int is_info_read_ra(u32 ra)
            ra == RA_CC_ENTER_READ || ra == RA_CC_ACT_READ;
 }
 
+extern u32 drv_ev_ui_write_id, drv_ev_ui_after_write_id, drv_ev_ui_read_id;
+
+/* The platform's events (omk_om5m1.h) are notifications: nothing of the firmware's to call in between */
+static void ev_none(void *data, void *ctx)
+{
+    (void)data;
+    (void)ctx;
+}
+
+/* After the UI write method returned (thunks.s) */
+void drv_ui_after_write(void)
+{
+    if (drv_ev_ui_after_write_id && !drv_cpu())
+        ev_dispatch(drv_ev_ui_after_write_id, 0, ev_none, 0);
+}
+
 /* Called by thunks.s after orig_ui_read succeeds (d0 == 0) */
 void drv_ui_read_fix(u32 id, u32 *where, u32 ra)
 {
@@ -927,6 +945,11 @@ void drv_ui_read_fix(u32 id, u32 *where, u32 ra)
     if (id == ID_ND) {
         *where = drv_nd_ui_read(id, *where);
         return;
+    }
+    if (id == ID_COLORTONE && drv_ev_ui_read_id && !drv_cpu()) {
+        om5m1_ui_read d = {id, *where};
+
+        ev_dispatch(drv_ev_ui_read_id, &d, ev_none, 0);
     }
     if (!sh)
         return;
@@ -1102,12 +1125,8 @@ u32 drv_ui_swallow(u32 id, u32 kind, u32 value, u32 ra)
     return 0;
 }
 
-/* Called by thunks.s for kind 0 writes not swallowed */
-u32 drv_ui_write_fix(u32 id, u32 value, u32 ra)
+static u32 ui_write_fix(volatile shared_t *sh, u32 id, u32 value)
 {
-    volatile shared_t *sh = shared();
-
-    (void)ra;
     if (id == ID_ND)
         return drv_nd_ui_write(id, value);
     if (!sh)
@@ -1133,6 +1152,24 @@ u32 drv_ui_write_fix(u32 id, u32 value, u32 ra)
         look_hint_put();
     }
     return value;
+}
+
+/* Called by thunks.s for kind 0 writes not swallowed */
+u32 drv_ui_write_fix(u32 id, u32 value, u32 ra)
+{
+    volatile shared_t *sh = shared();
+    om5m1_ui_write d;
+
+    (void)ra;
+    if (!drv_ev_ui_write_id || !sh || id != ID_COLORTONE || drv_cpu())
+        return ui_write_fix(sh, id, value);
+    d.id = id;
+    d.value = value;
+    d.from = sh->look;
+    d.stored = ui_write_fix(sh, id, value);
+    d.to = sh->look;
+    ev_dispatch(drv_ev_ui_write_id, &d, ev_none, 0);
+    return d.stored;
 }
 
 /* EXIF UserComment stamping at TAKE_SITE (may run on any CPU) */

@@ -1,4 +1,4 @@
-/* Firmware 1.2 (E144, OM-5 Mk1) symbols used by thunks.s. Verified in Steps 1–3A. */
+/* Firmware 1.2 (E144, OM-5 Mk1) symbols used by thunks.s. Verified in Steps 1-3A. */
 f_fopen        = 0x606ab541;
 f_fopen_flags  = 0x606ac8f3;
 f_fread        = 0x606ab6d0;
@@ -24,6 +24,8 @@ f_unlock       = 0x6006d8cd;
 f_phyalloc     = 0x60023818;
 f_phyfree      = 0x6002384a;
 f_setting_read = 0x602f17a0;
+f_setting_write = 0x602cfe39;
+f_setting_get  = 0x602d004a;
 f_date         = 0x6011126e;
 f_key_up       = 0x60130882;
 f_dcache_wbinv = 0x608441c0;
