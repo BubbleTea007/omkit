@@ -34,6 +34,7 @@ static const span_t jumps[] = {
     {0x603e7f45, 7},                        /* grain S: blend-case selector */
     {0x6036b230, 6},                        /* grain A: blend register override (shifted +2B) */
     {0x6036b175, 5},                        /* grain D: detail block gate */
+    {0x614b89a2, 5},                        /* USB PTP vendor op registration tail (ptp.c) */
 };
 
 static const span_t data[] = {

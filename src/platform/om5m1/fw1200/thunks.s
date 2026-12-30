@@ -1143,3 +1143,62 @@ _drv_fw_tex_release:
 	call	fw_tex_release,[a2,a3],12
 	add	4,sp
 	rets
+
+# ---------------------------------------------------------------------------------------------------------------
+# USB PTP vendor operations (ptp.c). _drv_rename already exists above under .ifdef OMK_DEBUG.
+	.global	_drv_tramp_ptp_reg, _drv_ptp_reg_fw
+
+# Common tail of USB class registration (0x614b89a2, CPU 0): register our table, then run the displaced call 0x614b9fd2.
+_drv_tramp_ptp_reg:
+	add	-12,sp
+	call	_drv_ptp_reg_all,[],0
+	add	12,sp
+	call	f_ptp_post,[],4
+	jmp	ptp_reg_back
+
+# 0x614bddde(d0 code, d1 phase, a0 handler, a1 flag) -> d0 (u16). C: code, phase, handler, flag
+_drv_ptp_reg_fw:
+	mov	(12,sp),a0
+	mov	(16,sp),a1
+	add	-4,sp
+	call	imp_ptp_reg,[d2,d3,a2,a3],20
+	add	4,sp
+	rets
+
+	.ifdef	OMK_DEBUG
+	.global	_drv_ptp_entry, _drv_ptp_send_fw, _drv_ptp_recv_len_fw, _drv_ptp_recv_fw
+
+# Dispatcher 0x614be197 calls (a2) with a0=req, a1=resp; preserve all callee-saved registers & other.
+_drv_ptp_entry:
+	movm	[d2,d3,a2,a3,other],(sp)
+	add	-12,sp
+	mov	a0,d0
+	mov	a1,d1
+	call	_drv_ptp_call,[],0
+	add	12,sp
+	movm	(sp),[d2,d3,a2,a3,other]
+	rets
+
+# 0x614bdf5e(d0 piece, d1 total, a0 buffer) -> d0 (u16)
+_drv_ptp_send_fw:
+	mov	(12,sp),a0
+	add	-4,sp
+	call	ptp_send,[d2,d3,a2,a3],24
+	add	4,sp
+	rets
+
+# 0x614be021() -> d0 length
+_drv_ptp_recv_len_fw:
+	add	-4,sp
+	call	ptp_recv_len,[d2,a2],16
+	add	4,sp
+	rets
+
+# 0x614be097(d0 length, a0 buffer) -> d0 (u16)
+_drv_ptp_recv_fw:
+	mov	d1,a0
+	add	-4,sp
+	call	ptp_recv,[d2,d3,a2],20
+	add	4,sp
+	rets
+	.endif

@@ -121,3 +121,11 @@ grain_h2_back   = 0x603a0829;   /* 0x603a0824 + 5 */
 grain_sel_back  = 0x603e7f4c;   /* 0x603e7f45 + 7 */
 grain_set_back  = 0x6036b236;   /* 0x6036b230 + 6 (shifted +2B for single icache line 0x6036b230..3f) */
 grain_det_back  = 0x6036b17a;   /* 0x6036b175 + 5 */
+
+/* USB PTP vendor operations (ptp.c) */
+ptp_reg_back    = 0x614b89a7;   /* 0x614b89a2 + 5 (single icache line 0x614b89a0..0x614b89af) */
+f_ptp_post      = 0x614b9fd2;   /* call [],4 */
+imp_ptp_reg     = 0x614bddde;   /* call [d2,d3,a2,a3],20 */
+ptp_send        = 0x614bdf5e;   /* call [d2,d3,a2,a3],24 */
+ptp_recv_len    = 0x614be021;   /* call [d2,a2],16 */
+ptp_recv        = 0x614be097;   /* call [d2,d3,a2],20 */

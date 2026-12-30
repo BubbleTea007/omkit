@@ -21,7 +21,11 @@
  * Arena runs from max(align4k(__image_end + UNCACHED), ARENA_LO) to ARENA_HI - ARENA_TAIL. */
 #define ARENA_LO 0xa3690000
 #define ARENA_HI 0xa3780000
+#ifdef OMK_DEBUG
+#define ARENA_TAIL 0x20900                  /* keeps ptp.c drv_keep_area (0xa375ff00..0xa377ff80) and tail crumbs out of the arena */
+#else
 #define ARENA_TAIL 0x800
+#endif
 #define GUARD_LO 0x60000200                 /* DbgSup protected range (identical to om5m2) */
 #define GUARD_HI 0x60cbe800
 #define JMP_D32 0xdc
@@ -661,17 +665,6 @@ void drv_reset(u32 cause)
     drv_fw_reset(cause);
     for (;;)
         drv_sleep(1000);
-}
-
-const volatile u8 *drv_mem_readable(u32 addr, u32 len)
-{
-    if (!len || addr + len < addr)
-        return 0;
-    if (addr >= 0x60000000u && addr + len <= 0x64000000u)
-        return (const volatile u8 *)(addr + UNCACHED);
-    if (addr >= 0xa0000000u && addr + len <= 0xa8000000u)
-        return (const volatile u8 *)addr;
-    return 0;
 }
 
 u32 drv_ev_other_cpu(u32 event)

@@ -45,23 +45,10 @@ int drv_prof_take_recent(void) { return 0; }
 void drv_prof_ui_hide(int on) { (void)on; }
 
 void drv_still_drop(struct omk_mod *m) { (void)m; }
-int drv_task_current(u32 cpu) { (void)cpu; return -1; }
 
 #ifdef OMK_DEBUG
 /* Clean stubs for unported debug-only platform hooks on E144 v1.2. */
 u32 drv_power_probe(u32 *w, u32 max) { (void)w; (void)max; return 0; }
-int drv_task_read(u32 cpu, u32 slot, drv_task *t) { (void)cpu; (void)slot; (void)t; return -1; }
-int drv_obj_read(u32 kind, u32 id, drv_obj *o) { (void)kind; (void)id; (void)o; return -1; }
-int drv_mutex_read(u32 cpu, u32 i, drv_obj *o) { (void)cpu; (void)i; (void)o; return -1; }
-
-int drv_keep_area(void **base, u32 *size) { (void)base; (void)size; return 0; }
-int drv_ptp_add(u32 code, u32 phase, drv_ptp_fn fn) { (void)code; (void)phase; (void)fn; return -1; }
-int drv_ptp_install(void) { return -1; }
-int drv_ptp_buffer_ok(const void *buf) { (void)buf; return 0; }
-int drv_ptp_send(const void *buf, u32 len, u32 total) { (void)buf; (void)len; (void)total; return 0; }
-u32 drv_ptp_recv_len(void) { return 0; }
-int drv_ptp_recv(void *buf, u32 len) { (void)buf; (void)len; return 0; }
-u32 drv_ptp_history(void *out, u32 max) { (void)out; (void)max; return 0; }
 
 int drv_shutter(u32 key, int down, u32 path) { (void)key; (void)down; (void)path; return -1; }
 int drv_look_choose(int on, u32 index) { (void)on; (void)index; return -1; }
