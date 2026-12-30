@@ -4,7 +4,7 @@
  * the camera's own Color Creator full-screen editor (SS_REC/ID_ST_SETVAL, 0x0202).
  *
  * When entering 0x0202 with Film Look active, pictprof.c calls drv_edp_look_enter() to publish EDP_LOOK and swap the
- * panel 129 side widgets ("Color" / colour sample / "Vivid ±0" -> "Prev" / "Next", sample/sign/digit blanked).
+ * panel 129 side widgets ("Color" / colour sample / "Vivid +/-0" -> "Prev" / "Next", sample/sign/digit blanked).
  * On CPU 1 inside C3D_MAIN, _drv_tramp_c3d (hooked at C3D_SITE = 0x60ccf624) calls drv_edp_draw(), which draws the
  * preset's CANI cassette (or fallback grey card with name in font5) and the "n / N" counter (capfont.h) using the
  * firmware's OpenVG 1.1 library, then calls eglSwapBuffers (0x60ccf239).

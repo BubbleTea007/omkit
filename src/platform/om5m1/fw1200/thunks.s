@@ -1,5 +1,5 @@
 # Thunks to OM-5 Mk1 (E144) firmware 1.2 functions.
-# Calling convention matches om5m2 fw1100 (verified in Steps 1–3A).
+# Calling convention matches om5m2 fw1100 (verified in Steps 1-3A).
 	.text
 	.global	_start
 	.global	_drv_fopen, _drv_fopen_long, _drv_fread, _drv_fwrite, _drv_fclose, _drv_fflush
