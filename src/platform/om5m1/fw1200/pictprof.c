@@ -148,6 +148,7 @@ void drv_edp_vivid_enter(const signed char *sat, u32 cur, u32 all, u32 mask, con
 void drv_edp_curve_enter(const signed char *tone, u32 mid, const u8 *curve);
 void drv_edp_grain_names(u32 names);
 void drv_edp_grain_enter(u32 tile, u32 count, u32 level);
+void drv_edp_pages(u32 mask);
 void drv_edp_look_leave(void);
 
 typedef struct {
@@ -524,6 +525,19 @@ static int cc_page_avail(volatile shared_t *sh, u32 page)
     }
 }
 
+static u32 cc_pages_mask(volatile shared_t *sh)
+{
+    static const u8 order[6] = {
+        CC_PAGE_FAV, CC_PAGE_PRESET, CC_PAGE_LEVEL, CC_PAGE_VIVID, CC_PAGE_CURVE, CC_PAGE_GRAIN
+    };
+    u32 i, m = 0;
+
+    for (i = 0; i < 6; i++)
+        if (cc_page_avail(sh, order[i]))
+            m |= 1u << i;
+    return m;
+}
+
 static u32 cc_page_step(volatile shared_t *sh, u32 cur, int dir)
 {
     static const u8 order[6] = {
@@ -568,6 +582,7 @@ static void cc_publish(volatile shared_t *sh)
     if (!cc_page_avail(sh, page))
         page = CC_PAGE_PRESET;
     sh->cc_page = page;
+    drv_edp_pages(cc_pages_mask(sh));
     if (page == CC_PAGE_FAV) {
         u32 slot = sh->fav_slot;
         u32 entry = sh->look_index;
@@ -1926,8 +1941,11 @@ int drv_look_grain(u32 entry, s32 tile, u32 level)
         sh->grain_hold = 0;
     }
     drv_unlock(st);
-    if (sh->cc_page == CC_PAGE_GRAIN && drv_gui_state() == GUI_CC_EDITOR)
-        drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
+    if (drv_gui_state() == GUI_CC_EDITOR) {
+        drv_edp_pages(cc_pages_mask(sh));
+        if (sh->cc_page == CC_PAGE_GRAIN)
+            drv_edp_grain_enter(sh->grain_tile, sh->grain_count, sh->grain_level);
+    }
     return 0;
 }
 
@@ -2019,9 +2037,12 @@ int drv_look_edits(const struct omk_look_edits *m)
         sh->ed_tone_mid = 0;
     }
     sh->ed_stale = 0;
-    if (took && drv_gui_state() == GUI_CC_EDITOR &&
-        (sh->cc_page == CC_PAGE_LEVEL || sh->cc_page == CC_PAGE_VIVID || sh->cc_page == CC_PAGE_CURVE))
-        cc_publish(sh);
+    if (drv_gui_state() == GUI_CC_EDITOR) {
+        if (took && (sh->cc_page == CC_PAGE_LEVEL || sh->cc_page == CC_PAGE_VIVID || sh->cc_page == CC_PAGE_CURVE))
+            cc_publish(sh);
+        else if (full)
+            drv_edp_pages(cc_pages_mask(sh));
+    }
     drv_unlock(st);
     return 0;
 }
@@ -2061,9 +2082,12 @@ int drv_look_favs(const struct omk_look_favs *f)
         sh->fav_live = 1;
         sh->fav_match_ui = f->on;
     }
-    if (drv_gui_state() == GUI_CC_EDITOR &&
-        (sh->cc_page == CC_PAGE_PRESET || sh->cc_page == CC_PAGE_FAV))
-        cc_publish(sh);
+    if (drv_gui_state() == GUI_CC_EDITOR) {
+        if (sh->cc_page == CC_PAGE_PRESET || sh->cc_page == CC_PAGE_FAV)
+            cc_publish(sh);
+        else
+            drv_edp_pages(cc_pages_mask(sh));
+    }
     drv_unlock(st);
     return 0;
 }

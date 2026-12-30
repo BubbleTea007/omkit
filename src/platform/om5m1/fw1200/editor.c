@@ -43,6 +43,7 @@
 #define EDP_CUR     19                      /* vivid: cur | (all << 8) */
 #define EDP_FAV     20                      /* fav: entry | slot<<8 | slots<<16 | heart<<24 (heart also used on EDP_LOOK) */
 #define EDP_FSUM    21                      /* fav: summary string, 6 words (21..26) = 24 bytes */
+#define EDP_PAGES   27                      /* bitmask of available pages in order[] (bits 0..5) */
 #define EDP_WORDS   32                      /* two 64-byte cache lines */
 #define SEQ_TRIES   100000
 
@@ -416,6 +417,17 @@ void drv_edp_grain_enter(u32 tile, u32 count, u32 level)
     labels(LABELS_GRAIN, 0);
 }
 
+void drv_edp_pages(u32 mask)
+{
+    volatile u32 *e = edp();
+    u32 st = drv_lock();
+
+    e[EDP_SEQ]++;
+    e[EDP_PAGES] = mask & 0x3fu;
+    e[EDP_SEQ]++;
+    drv_unlock(st);
+}
+
 /* GUI task: leaving 0x0202 via OK (RA_CC_EXIT_WRITE) */
 void drv_edp_look_leave(void)
 {
@@ -425,6 +437,7 @@ void drv_edp_look_leave(void)
     if (e[EDP_MODE] != EDP_OFF) {
         e[EDP_SEQ]++;
         e[EDP_MODE] = EDP_OFF;
+        e[EDP_PAGES] = 0;
         e[EDP_SEQ]++;
     }
     drv_unlock(st);
@@ -457,6 +470,7 @@ void drv_edp_service(void)
             if (e[EDP_MODE] != EDP_OFF) {
                 e[EDP_SEQ]++;
                 e[EDP_MODE] = EDP_OFF;
+                e[EDP_PAGES] = 0;
                 e[EDP_SEQ]++;
             }
             drv_unlock(st);
@@ -539,16 +553,19 @@ void drv_c3d_swap(void);
 
 #define STEPS   EDP_STEPS
 #define Q       4                           /* quarter pixels */
-#define R_OUT   (125 * Q)
-#define R_RING  (117 * Q)
-#define R_IN    (107 * Q)
+#define R_OUT   (112 * Q)
+#define R_RING  (104 * Q)
+#define R_IN    (95 * Q)
 #define SECTORS 48
-#define V_R0    (24 * Q)
-#define V_STEP  36
-#define V_FRAME_IN (116 * Q)
-#define V_FRAME_OUT (125 * Q)
+#define V_R0    (22 * Q)
+#define V_STEP  32
+#define V_FRAME_IN (104 * Q)
+#define V_FRAME_OUT (112 * Q)
 #define C_HALF  (100 * Q)
 #define C_BACK  (C_HALF + 10 * Q)
+#define CURVE_HALF (96 * Q)
+#define CURVE_BACK (104 * Q)
+#define NAV_LIFT   (12 * Q)
 #define CANI_HEAD 64
 #define ART_SURFACE (256 * Q)
 #define ART_TOP 84
@@ -573,7 +590,7 @@ static const u32 ring_tab[SECTORS] = {
     0x74ba51ffu, 0x82bc4bffu, 0x92c045ffu, 0x9ac143ffu, 0xa2c243ffu, 0xa9c342ffu, 0xb1c441ffu, 0xb8c540ffu,
 };
 static const u8 filter_pos[9] = {0, 1, 2, 3, 7, 8, 4, 5, 6};
-static const u16 level_r[4] = {0, 38 * Q, 75 * Q, 112 * Q};
+static const u16 level_r[4] = {0, 34 * Q, 67 * Q, 99 * Q};
 static const u8 seg7[7][4] = {{1, 14, 7, 14}, {7, 14, 7, 7}, {7, 7, 7, 0}, {1, 0, 7, 0}, {1, 0, 1, 7}, {1, 7, 1, 14}, {1, 7, 7, 7}};
 static const u8 digit7[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
 
@@ -993,10 +1010,11 @@ static void draw_look_fav(pen *p, u32 names, u32 count, u32 arts, u32 fav, const
 static void draw_level(pen *p, u32 filter, u32 level)
 {
     u32 k, a;
-    s32 r, x, y;
+    s32 r, x, y, saved_cy = p->cy;
     const volatile u8 *pos = (const volatile u8 *)((u32)filter_pos + UNCACHED);
     const volatile u16 *lr = (const volatile u16 *)((u32)level_r + UNCACHED);
 
+    p->cy += NAV_LIFT;
     a = filter <= 8 ? pos[filter] * 16u : 0;
     r = level <= 3 ? lr[level] : lr[3];
     disc(p, R_OUT);
@@ -1048,13 +1066,16 @@ static void draw_level(pen *p, u32 filter, u32 level)
     rect(p, x, y, 8 * Q, 3 * Q / 2);
     rect(p, x, y, 3 * Q / 2, 8 * Q);
     fill(p, 0xf0f0f0ffu);
+    p->cy = saved_cy;
 }
 
 static void draw_look_vivid(pen *p, const u8 *sat, u32 cur, u32 all, u32 mask, const u8 *ang, const u32 *rgba)
 {
     u8 ord[HUES], s[HUES];
     u32 i, j, k, b;
-    s32 r, x0, y0;
+    s32 r, x0, y0, saved_cy = p->cy;
+
+    p->cy += NAV_LIFT;
 
     for (i = 0; i < HUES; i++) {
         ord[i] = (u8)i;
@@ -1129,17 +1150,24 @@ static void draw_look_vivid(pen *p, const u8 *sat, u32 cur, u32 all, u32 mask, c
         dot(p, x0, y0, 5 * Q);
         fill(p, rgba[cur] | 0xffu);
     }
+    p->cy = saved_cy;
 }
 
 static void draw_look_curve(pen *p, s32 hi, s32 md, s32 sh, u32 mid, const u8 *c)
 {
-    s32 x0 = p->cx - C_HALF, y0 = p->cy - C_HALF, x1 = p->cx + C_HALF, y1 = p->cy + C_HALF;
+    s32 saved_cy = p->cy;
+    s32 x0, y0, x1, y1;
     s32 px[3], py[3], d[3], i, k, q, ny;
 
+    p->cy += NAV_LIFT;
+    x0 = p->cx - CURVE_HALF;
+    y0 = p->cy - CURVE_HALF;
+    x1 = p->cx + CURVE_HALF;
+    y1 = p->cy + CURVE_HALF;
     d[0] = sh;
     d[1] = md;
     d[2] = hi;
-    rect(p, p->cx, p->cy, C_BACK, C_BACK);
+    rect(p, p->cx, p->cy, CURVE_BACK, CURVE_BACK);
     fill(p, 0x181818e0u);
     put(p, x0, y0);
     put(p, x1, y0);
@@ -1153,13 +1181,13 @@ static void draw_look_curve(pen *p, s32 hi, s32 md, s32 sh, u32 mid, const u8 *c
     line(p, x0, y0, x1, y1);
     stroke(p, 0xffffff40u, F_1);
     for (k = 0; k < 64; k++)
-        put(p, x0 + 2 * C_HALF * k / 63, y0 + 2 * C_HALF * (s32)c[k] / 255);
+        put(p, x0 + 2 * CURVE_HALF * k / 63, y0 + 2 * CURVE_HALF * (s32)c[k] / 255);
     stroke_open(p, 0xf0f0f0ffu, F_2);
     for (i = 0; i < 3; i++) {
         q = 63 * (i + 1);
         k = q / 4;
-        px[i] = x0 + C_HALF * (i + 1) / 2;
-        py[i] = y0 + 2 * C_HALF * ((s32)c[k] * (4 - q % 4) + (s32)c[k < 63 ? k + 1 : 63] * (q % 4)) / (4 * 255);
+        px[i] = x0 + CURVE_HALF * (i + 1) / 2;
+        py[i] = y0 + 2 * CURVE_HALF * ((s32)c[k] * (4 - q % 4) + (s32)c[k < 63 ? k + 1 : 63] * (q % 4)) / (4 * 255);
     }
     for (i = 0; i < 3; i++)
         if ((i == 1) == !!mid)
@@ -1178,6 +1206,7 @@ static void draw_look_curve(pen *p, s32 hi, s32 md, s32 sh, u32 mid, const u8 *c
         number(p, px[i] + 4 * Q, ny, d[i]);
         stroke(p, (i == 1) == !!mid ? 0xf0f0f0ffu : 0x9a9a9aff, F_1_5);
     }
+    p->cy = saved_cy;
 }
 
 /* Grain cassette (EDP_LOOK_GRAIN): same position as presets' cassette, split 2/3 : 1/3 with tile name on top and
@@ -1273,13 +1302,84 @@ static void draw_look_grain(pen *p, u32 names, u32 tile, u32 count, u32 level)
         counter(p, num, cap_text(num, tile + 1, count), p->cx, p->cy + LOOK_LINE_ART, 0);
 }
 
+static const u8 nav_lbl[6][3] = {
+    {'F', 'A', 'V'}, {'P', 'R', 'E'}, {'C', 'L', 'R'},
+    {'V', 'I', 'V'}, {'C', 'R', 'V'}, {'G', 'R', 'N'},
+};
+
+static void draw_nav_bar(pen *p, u32 mode, u32 pages)
+{
+    const volatile u8 *lbl = (const volatile u8 *)((u32)nav_lbl + UNCACHED);
+    u8 tabs[6];
+    u32 active = 1, n = 0, active_pos = 0, i;
+    s32 bar_cy = 11 * Q, hw = 20 * Q, hh = 8 * Q, step = 44 * Q, x0, tx, cx_l, cx_r;
+
+    if (mode == EDP_LOOK_FAV)
+        active = 0;
+    else if (mode == EDP_LOOK)
+        active = 1;
+    else if (mode == EDP_LOOK_LEVEL)
+        active = 2;
+    else if (mode == EDP_LOOK_VIVID)
+        active = 3;
+    else if (mode == EDP_LOOK_CURVE)
+        active = 4;
+    else if (mode == EDP_LOOK_GRAIN)
+        active = 5;
+
+    pages = (pages & 0x3fu) | (1u << active);
+    for (i = 0; i < 6; i++) {
+        if (pages & (1u << i)) {
+            if (i == active)
+                active_pos = n;
+            tabs[n++] = (u8)i;
+        }
+    }
+
+    x0 = p->cx - (s32)(n - 1) * step / 2;
+    for (i = 0; i < n; i++) {
+        tx = x0 + (s32)i * step;
+        if (i == active_pos) {
+            rect(p, tx, bar_cy, hw + Q, hh + Q);
+            fill(p, 0x101418e8u);
+            rect(p, tx, bar_cy, hw, hh);
+            fill(p, 0xf0e020ffu);
+            text(p, lbl + tabs[i] * 3, 3, tx, bar_cy + 4 * Q, 1, 0x101418ffu);
+        } else {
+            rect(p, tx, bar_cy, hw + Q, hh + Q);
+            fill(p, 0x606670d8u);
+            rect(p, tx, bar_cy, hw, hh);
+            fill(p, 0x161a20d8u);
+            text(p, lbl + tabs[i] * 3, 3, tx, bar_cy + 4 * Q, 1, 0xd4d8deffu);
+        }
+    }
+    if (n > 1) {
+        if (active_pos > 0) {
+            cx_l = x0 - hw - 8 * Q;
+            put(p, cx_l, bar_cy + 3 * Q);
+            put(p, cx_l - 3 * Q, bar_cy - 2 * Q);
+            put(p, cx_l + 3 * Q, bar_cy - 2 * Q);
+            end_sub(p);
+            fill(p, 0xc0c4ccffu);
+        }
+        if (active_pos + 1 < n) {
+            cx_r = x0 + (s32)(n - 1) * step + hw + 8 * Q;
+            put(p, cx_r - 3 * Q, bar_cy + 2 * Q);
+            put(p, cx_r + 3 * Q, bar_cy + 2 * Q);
+            put(p, cx_r, bar_cy - 3 * Q);
+            end_sub(p);
+            fill(p, 0xc0c4ccffu);
+        }
+    }
+}
+
 /* From _drv_tramp_c3d on CPU 1. Returns 1 when our frame was drawn and swapped, 0 to run stock Color Creator. */
 int drv_edp_draw(void)
 {
     volatile u32 *e = edp();
     volatile u32 *l = edl();
     u32 s, mode = EDP_OFF, names = 0, index = 0, arts = 0, gnames = 0, gvalue = 0, work = 0;
-    u32 val = 0, cur = 0, fav = 0, mask = 0, w, h, paint, k, i;
+    u32 val = 0, cur = 0, fav = 0, pages = 0, mask = 0, w, h, paint, k, i;
     u32 satw[3], angw[3], rgba[HUES], sumw[6], curvew[16];
     u8 sat[HUES], ang[HUES], curve[64];
     u32 zero[4];
@@ -1303,6 +1403,7 @@ int drv_edp_draw(void)
         val = e[EDP_VALUE];
         cur = e[EDP_CUR];
         fav = e[EDP_FAV];
+        pages = e[EDP_PAGES];
         for (i = 0; i < 3; i++) {
             satw[i] = e[EDP_SAT + i];
             angw[i] = l[EDL_ANGLE + i];
@@ -1383,6 +1484,7 @@ int drv_edp_draw(void)
                         (s32)((val >> 16) & 0xffu) - 7, (val >> 24) & 1u, curve);
     else
         draw_look(&p, names, index & 0xffffu, index >> 16, arts, (fav >> 24) & 3u);
+    draw_nav_bar(&p, mode, pages);
     drv_vg_destroy_paint(paint);
     drv_vg_destroy_path(p.path);
     drv_c3d_swap();
